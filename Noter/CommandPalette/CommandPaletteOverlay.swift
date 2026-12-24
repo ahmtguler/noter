@@ -13,10 +13,10 @@ struct CommandPaletteOverlay: View {
 
     @State private var mode: Mode = .commands
     @State private var selectedIndex = 0
-    /// Cached snapshot of the trashed notes, because listing them reads every
-    /// file and both the count and the list are needed several times per render.
-    /// Taken when the palette opens and refreshed whenever the notes change, on
-    /// `enter(.trash)`, and after each Restore / Delete action.
+    /// Cached because both are needed several times per render: counting lists
+    /// the folder, and the snapshot reads every file in it, so that one is only
+    /// taken for the trash list. See `refreshTrash`.
+    @State private var trashedCount = 0
     @State private var trashedSnapshot: [Note] = []
 
     enum Mode: Equatable {
@@ -165,7 +165,7 @@ struct CommandPaletteOverlay: View {
     private var allCommands: [PaletteCommand] {
         let currentURL = editor.currentNote?.url
         let isPinned = currentURL.map(store.isPinned) ?? false
-        let trashCount = trashedSnapshot.count
+        let trashCount = trashedCount
         return [
             PaletteCommand(
                 id: "new",
@@ -286,11 +286,9 @@ struct CommandPaletteOverlay: View {
     }
 
     private func enter(_ next: Mode) {
-        if next == .trash {
-            refreshTrash()
-        }
         selectedIndex = 0
         mode = next
+        refreshTrash()
     }
 
     private func backToCommands() {
@@ -306,10 +304,8 @@ struct CommandPaletteOverlay: View {
     }
 
     private func duplicateCurrent() {
-        guard let url = editor.currentNote?.url else { return }
         do {
-            let copy = try store.duplicate(url)
-            editor.open(copy)
+            try editor.duplicateCurrent()
         } catch {
             NSLog("[Noter] duplicate failed: \(error)")
         }
@@ -356,8 +352,9 @@ struct CommandPaletteOverlay: View {
     }
 
     private func refreshTrash() {
-        trashedSnapshot = store.trashedNotes()
+        trashedCount = store.trashedCount
         if mode == .trash {
+            trashedSnapshot = store.trashedNotes()
             selectedIndex = min(selectedIndex, max(0, trashedSnapshot.count - 1))
         }
     }
