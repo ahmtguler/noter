@@ -6,7 +6,12 @@
 import { EditorView } from "@codemirror/view";
 import { ChangeSpec, EditorSelection, Line } from "@codemirror/state";
 import { BlockKind, BlockLine, parseBlockLine } from "./blockMarkers";
-import { encodeLinkDestination, parseLink } from "./linkDestination";
+import {
+    decodeLinkDestination,
+    encodeLinkDestination,
+    findLinkAround,
+    parseLink,
+} from "./linkDestination";
 
 interface InlineWrap {
     prefix: string;
@@ -369,24 +374,38 @@ function fenceFor(content: string): string {
 function requestLinkPopover(view: EditorView, post: PostFn) {
     const state = view.state;
     const sel = state.selection.main;
-    if (sel.empty) {
-        // No selection → no link. The host doesn't even open the popover —
-        // user has to select something first.
+
+    // Links don't nest: inside an existing one, offer that link instead.
+    const line = state.doc.lineAt(sel.from);
+    const link = findLinkAround(line.text, sel.from - line.from, sel.to - line.from);
+    if (link) {
+        const from = line.from + link.start;
+        const rect = rangeRect(view, from + 1, from + 1 + link.label.length);
+        if (!rect) return;
+        const url = decodeLinkDestination(link.destination);
+        post({ kind: "linkInspect", url, from, to: line.from + link.end, rect });
         return;
     }
-    const start = view.coordsAtPos(sel.from, 1);
-    const end = view.coordsAtPos(sel.to, -1);
-    if (!start || !end) return;
+
+    const range = sel.empty ? state.wordAt(sel.head) : sel;
+    // Nothing selected and no word at the caret: there is no text to link.
+    if (!range) return;
+    const rect = rangeRect(view, range.from, range.to);
+    if (!rect) return;
+    // Show which word is about to become the link.
+    if (sel.empty) view.dispatch({ selection: EditorSelection.single(range.from, range.to) });
+    post({ kind: "linkCreateRequest", from: range.from, to: range.to, rect });
+}
+
+function rangeRect(view: EditorView, from: number, to: number) {
+    const start = view.coordsAtPos(from, 1);
+    const end = view.coordsAtPos(to, -1);
+    if (!start || !end) return null;
     const x = Math.min(start.left, end.left);
     const right = Math.max(start.right, end.right);
     const y = Math.min(start.top, end.top);
     const bottom = Math.max(start.bottom, end.bottom);
-    post({
-        kind: "linkCreateRequest",
-        from: sel.from,
-        to: sel.to,
-        rect: { x, y, width: right - x, height: bottom - y },
-    });
+    return { x, y, width: right - x, height: bottom - y };
 }
 
 interface LinkApplyPayload {

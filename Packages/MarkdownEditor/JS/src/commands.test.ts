@@ -35,6 +35,36 @@ describe("links", () => {
     });
 });
 
+describe("requesting a link", () => {
+    it("asks for a link over the selection", () => {
+        const test = testView("a |b c| d");
+        test.run("link");
+        expect(test.posted).toMatchObject([{ kind: "linkCreateRequest", from: 2, to: 5 }]);
+    });
+
+    // The regression: the link button did nothing without a selection.
+    it("uses and selects the word at the caret", () => {
+        const test = testView("see he|re now");
+        test.run("link");
+        expect(test.posted).toMatchObject([{ kind: "linkCreateRequest", from: 4, to: 8 }]);
+        expect(test.marked()).toBe("see |here| now");
+    });
+
+    it("does nothing where there is no word", () => {
+        const test = testView("a  |  b");
+        test.run("link");
+        expect(test.posted).toEqual([]);
+    });
+
+    it("offers the existing link instead of nesting one inside it", () => {
+        const test = testView("first\nsee [he|re](<https://e.org/a_(b)>) now");
+        test.run("link");
+        expect(test.posted).toMatchObject([
+            { kind: "linkInspect", url: "https://e.org/a_(b)", from: 10, to: 39 },
+        ]);
+    });
+});
+
 describe("headings", () => {
     // The regression: the new caret position came out negative and CodeMirror
     // threw, so the button did nothing.
