@@ -14,8 +14,8 @@ struct EditorStateTests {
 
     @Test
     func openLoadsBodyAndTracksTheNote() throws {
-        try withTempFolder { folder in
-            let store = try NoteStore(folder: folder)
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
             let editor = EditorState(store: store)
             let note = try store.createNote(initialBody: "# Hello")
 
@@ -28,8 +28,8 @@ struct EditorStateTests {
 
     @Test
     func flushPersistsAPendingEdit() throws {
-        try withTempFolder { folder in
-            let store = try NoteStore(folder: folder)
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
             let editor = EditorState(store: store)
             let note = try store.createNote(initialBody: "# Hello")
             editor.open(note)
@@ -44,8 +44,8 @@ struct EditorStateTests {
 
     @Test
     func flushRenamesWhenTheFirstLineChanges() throws {
-        try withTempFolder { folder in
-            let store = try NoteStore(folder: folder)
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
             let editor = EditorState(store: store)
             let note = try store.createNote(initialBody: "# Old title")
             editor.open(note)
@@ -60,8 +60,8 @@ struct EditorStateTests {
 
     @Test
     func blankDraftWritesNothingUntilItHasContent() throws {
-        try withTempFolder { folder in
-            let store = try NoteStore(folder: folder)
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
             let editor = EditorState(store: store)
 
             editor.startBlankDraft()
@@ -74,8 +74,8 @@ struct EditorStateTests {
 
     @Test
     func draftBecomesARealNoteOnFirstNonEmptyFlush() throws {
-        try withTempFolder { folder in
-            let store = try NoteStore(folder: folder)
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
             let editor = EditorState(store: store)
             editor.startBlankDraft()
 
@@ -95,8 +95,8 @@ struct EditorStateTests {
     /// recreating the file in the live vault, untracked by the store.
     @Test
     func deletingTheOpenNoteWithAPendingEditDoesNotResurrectIt() throws {
-        try withTempFolder { folder in
-            let store = try NoteStore(folder: folder)
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
             let editor = EditorState(store: store)
             let note = try store.createNote(initialBody: "# Keep")
             editor.open(note)
@@ -114,8 +114,8 @@ struct EditorStateTests {
     /// invalidates the URL the caller passed in. The delete has to follow it.
     @Test
     func deletingAfterATitleEditRemovesTheRenamedFile() throws {
-        try withTempFolder { folder in
-            let store = try NoteStore(folder: folder)
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
             let editor = EditorState(store: store)
             let note = try store.createNote(initialBody: "# Old")
             editor.open(note)
@@ -134,8 +134,8 @@ struct EditorStateTests {
     /// rather than being silently dropped.
     @Test
     func theTrashedCopyKeepsThePendingEdit() throws {
-        try withTempFolder { folder in
-            let store = try NoteStore(folder: folder)
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
             let editor = EditorState(store: store)
             let note = try store.createNote(initialBody: "# Keep")
             editor.open(note)
@@ -151,8 +151,8 @@ struct EditorStateTests {
 
     @Test
     func deletingTheOpenNoteMovesToTheNextOne() throws {
-        try withTempFolder { folder in
-            let store = try NoteStore(folder: folder)
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
             let editor = EditorState(store: store)
             let first = try store.createNote(initialBody: "# First")
             _ = try store.createNote(initialBody: "# Second")
@@ -168,8 +168,8 @@ struct EditorStateTests {
 
     @Test
     func deletingTheLastNoteFallsBackToABlankDraft() throws {
-        try withTempFolder { folder in
-            let store = try NoteStore(folder: folder)
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
             let editor = EditorState(store: store)
             let only = try store.createNote(initialBody: "# Only")
             editor.open(only)
@@ -186,8 +186,8 @@ struct EditorStateTests {
     /// not disturb the open one.
     @Test
     func deletingAnUnopenedNoteLeavesTheOpenNoteAlone() throws {
-        try withTempFolder { folder in
-            let store = try NoteStore(folder: folder)
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
             let editor = EditorState(store: store)
             let open = try store.createNote(initialBody: "# Open")
             let other = try store.createNote(initialBody: "# Other")
@@ -205,8 +205,8 @@ struct EditorStateTests {
     /// note is the one being deleted.
     @Test
     func deletingAnUnopenedNotePersistsThePendingEdit() throws {
-        try withTempFolder { folder in
-            let store = try NoteStore(folder: folder)
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
             let editor = EditorState(store: store)
             let open = try store.createNote(initialBody: "# Open")
             let other = try store.createNote(initialBody: "# Other")
@@ -227,8 +227,8 @@ struct EditorStateTests {
     /// and the next autosave overwrote it with Noter's stale copy.
     @Test
     func resyncAdoptsAnEditMadeOutsideTheApp() throws {
-        try withTempFolder { folder in
-            let store = try NoteStore(folder: folder)
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
             let editor = EditorState(store: store)
             let note = try store.createNote(initialBody: "# Shared")
             editor.open(note)
@@ -245,8 +245,8 @@ struct EditorStateTests {
     /// And the edit must survive the next save rather than being clobbered.
     @Test
     func anExternalEditIsNotOverwrittenByTheNextFlush() throws {
-        try withTempFolder { folder in
-            let store = try NoteStore(folder: folder)
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
             let editor = EditorState(store: store)
             let note = try store.createNote(initialBody: "# Shared")
             editor.open(note)
@@ -263,8 +263,8 @@ struct EditorStateTests {
 
     @Test
     func resyncMovesOnWhenTheOpenNoteDisappearsExternally() throws {
-        try withTempFolder { folder in
-            let store = try NoteStore(folder: folder)
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
             let editor = EditorState(store: store)
             let note = try store.createNote(initialBody: "# Gone")
             _ = try store.createNote(initialBody: "# Survivor")
@@ -281,8 +281,8 @@ struct EditorStateTests {
 
     @Test
     func resyncLeavesAnUnchangedNoteAlone() throws {
-        try withTempFolder { folder in
-            let store = try NoteStore(folder: folder)
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
             let editor = EditorState(store: store)
             let note = try store.createNote(initialBody: "# Stable")
             editor.open(note)
@@ -294,13 +294,4 @@ struct EditorStateTests {
             #expect(editor.body == "# Stable")
         }
     }
-}
-
-@MainActor
-private func withTempFolder(_ work: (URL) throws -> Void) throws {
-    let url = FileManager.default.temporaryDirectory
-        .appendingPathComponent("NoterTests-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: url) }
-    try work(url)
 }
