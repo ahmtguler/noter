@@ -94,7 +94,8 @@ export function buildTheme(appearance: EditorAppearance, fontSize: number = 14):
             ".cm-placeholder": { color: tertiary },
             ".cm-html-underline": { textDecoration: "underline" },
             ".cm-bullet-widget": { color: accent, fontWeight: "700", marginRight: "0px" },
-            ".cm-numbered-marker": { color: accent, fontWeight: "600" },
+            // The highlighter nests its own, dimmer span inside the marker.
+            ".cm-numbered-marker, .cm-numbered-marker *": { color: accent, fontWeight: "600" },
             ".cm-task-checkbox": {
                 display: "inline-block",
                 boxSizing: "border-box",
