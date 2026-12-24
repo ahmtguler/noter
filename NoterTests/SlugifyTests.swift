@@ -102,6 +102,13 @@ struct SlugifyTests {
         #expect(Slugify.filename(from: body) == expected)
     }
 
+    /// APFS refuses these, and the note could then never be saved.
+    @Test(arguments: [0x0378, 0xFFFF, 0xFDD0] as [UInt32])
+    func unassignedCodePointsAreDropped(codePoint: UInt32) throws {
+        let scalar = try #require(Unicode.Scalar(codePoint))
+        #expect(Slugify.filename(from: "a\(scalar)b 🫩") == "ab 🫩")
+    }
+
     @Test
     func capsByBytesWithoutSplittingAGrapheme() {
         let family = "👨‍👩‍👧‍👦"

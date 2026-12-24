@@ -112,14 +112,18 @@ enum Slugify {
     /// Returns a filesystem-safe slug derived from a markdown body. Falls back to "Untitled".
     static func filename(from body: String) -> String {
         // 1. Collapse runs of any whitespace (tab, NBSP, multiple spaces) to a single space.
-        // 2. Drop invalid filename chars and remaining sub-space control chars.
+        // 2. Drop invalid filename chars, remaining sub-space control chars, and
+        //    code points Unicode hasn't assigned, which APFS refuses in a name.
         // 3. Drop leading dots: they make the file hidden, and `NoteStore.reload`
         //    skips hidden files, so the note would vanish from the app.
         // 4. Trim, cap to maxLength characters and to what the file system takes.
         let collapsed = title(from: body)
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
         let scalars = collapsed.unicodeScalars
-            .filter { !invalidFilenameChars.contains($0) && $0.value >= 0x20 }
+            .filter { scalar in
+                !invalidFilenameChars.contains(scalar) && scalar.value >= 0x20
+                    && scalar.properties.generalCategory != .unassigned
+            }
             .drop { $0 == "." || $0.properties.isWhitespace }
         let cleaned = String(String.UnicodeScalarView(scalars)).trimmingCharacters(in: .whitespaces)
         let capped = truncated(String(cleaned.prefix(maxLength)), toFit: maxStemLength)
