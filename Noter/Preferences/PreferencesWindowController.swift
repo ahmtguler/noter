@@ -9,6 +9,7 @@ import SwiftUI
 @MainActor
 final class PreferencesWindowController: NSObject {
     private let app: AppViewModel
+    private let subfolder = SubfolderDraft()
     private var window: NSWindow?
 
     init(app: AppViewModel) {
@@ -23,6 +24,7 @@ final class PreferencesWindowController: NSObject {
         // the window forward.
         NSApp.activate(ignoringOtherApps: true)
         if !window.isVisible {
+            subfolder.reset()
             window.center()
         }
         window.makeKeyAndOrderFront(nil)
@@ -33,7 +35,7 @@ final class PreferencesWindowController: NSObject {
         if let window {
             return window
         }
-        let hostingController = NSHostingController(rootView: PreferencesView(app: app))
+        let hostingController = NSHostingController(rootView: PreferencesView(app: app, subfolder: subfolder))
         let window = NSWindow(contentViewController: hostingController)
         window.title = "Noter Preferences"
         window.styleMask = [.titled, .closable, .fullSizeContentView]
@@ -50,12 +52,18 @@ final class PreferencesWindowController: NSObject {
 }
 
 extension PreferencesWindowController: NSWindowDelegate {
-    /// When prefs closes we hand key focus back to the visible popup so its
+    /// Closing doesn't reliably end editing in the hosted view, so a subfolder
+    /// typed without pressing Enter is committed here.
+    ///
+    /// When prefs closes we also hand key focus back to the visible popup so its
     /// own `windowDidResignKey` fires the next time the user clicks away,
     /// restoring normal hide-on-blur behaviour. Without this, the popup
     /// would have been frozen as "non-key but visible" since Preferences took
     /// key from it on open.
     func windowWillClose(_: Notification) {
+        if subfolder.commit() {
+            app.reloadVault()
+        }
         guard let popup = NSApp.windows.first(where: { window in
             window !== self.window && window.isVisible && window.canBecomeKey
         }) else { return }
