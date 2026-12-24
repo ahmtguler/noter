@@ -41,7 +41,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // up instead of being overwritten by the next autosave. This
                 // also purges trash older than 14 days, since reload() does.
                 viewModel.refreshFromDisk()
-                guard let controller else { return }
+                // "Show Noter" also works on a popup that is already up, and the
+                // idle reset must not swap out a note that never left the screen.
+                guard let controller, !controller.isVisible else { return }
                 let minutes = UserDefaults.standard.object(forKey: SettingsKey.idleNewNoteMinutes) as? Int
                     ?? SettingsKey.defaultIdleNewNoteMinutes
                 guard minutes > 0,
@@ -51,8 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 viewModel.editor.startBlankDraft()
             }
             // A pinned popup can stay open for hours, so showing it isn't the
-            // only moment the vault may have moved on. Refresh only: the idle
-            // reset above must not swap out a note that never left the screen.
+            // only moment the vault may have moved on.
             controller.onDidBecomeKey = { viewModel.refreshFromDisk() }
             panelController = controller
             preferencesController = PreferencesWindowController(app: viewModel)
@@ -82,6 +83,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             presentFatalError("Failed to initialize Noter: \(error.localizedDescription)")
         }
+    }
+
+    /// The editor holds the only copy of text that couldn't be saved, and the
+    /// banner saying so may be in a popup that is already hidden.
+    func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
+        guard let editor = app?.editor, !editor.flush() else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "Quit without saving this note?"
+        let reason = editor.saveError ?? "Not saved: the note could not be written"
+        alert.informativeText = "\(reason). Quitting now loses your latest changes to it."
+        alert.alertStyle = .critical
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Quit Anyway").hasDestructiveAction = true
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() != .alertSecondButtonReturn else { return .terminateNow }
+        panelController?.show()
+        return .terminateCancel
     }
 
     func applicationWillTerminate(_: Notification) {
