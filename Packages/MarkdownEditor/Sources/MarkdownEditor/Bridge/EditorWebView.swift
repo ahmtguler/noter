@@ -206,28 +206,12 @@ struct EditorWebView: NSViewRepresentable {
             commands.activeStyles = styles
         }
 
-        /// Schemes the host is allowed to open from a clicked link.
-        ///
-        /// Notes are plain files in a vault that may be synced or shared, so
-        /// their contents are not necessarily authored by the person clicking.
-        /// A `file://` link would open an arbitrary local file with its default
-        /// handler on a single click, with no confirmation. The package decides
-        /// what counts as a link click, so it filters here rather than trusting
-        /// every host to.
-        private static let allowedSchemes: Set<String> = ["http", "https", "mailto"]
-
         private func handleOpenURL(_ url: String) {
-            let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
-            // A missing scheme is fine — hosts commonly prefix https:// for
-            // bare text like "example.com". Only reject schemes we know about
-            // and disallow. Kept on one line: a wrapped multi-clause condition
-            // makes SwiftFormat move the brace down, which SwiftLint rejects.
-            let scheme = URL(string: trimmed)?.scheme?.lowercased()
-            if let scheme, !Self.allowedSchemes.contains(scheme) {
-                NSLog("[MarkdownEditor] blocked link with disallowed scheme: \(scheme)")
+            guard let resolved = LinkPolicy.resolve(url) else {
+                NSLog("[MarkdownEditor] blocked a link that isn't a web or mail address")
                 return
             }
-            onOpenURL?(trimmed)
+            onOpenURL?(resolved)
         }
 
         // MARK: Outbound

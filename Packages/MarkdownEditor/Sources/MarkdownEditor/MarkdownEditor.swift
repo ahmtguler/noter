@@ -12,7 +12,8 @@ public struct MarkdownEditor: View {
     public var onCommandsReady: ((MarkdownCommands) -> Void)?
     /// Called when the user clicks a link inside the editor. The host is
     /// responsible for actually opening the URL — the WKWebView never
-    /// navigates itself.
+    /// navigates itself. Only ever receives absolute `http`, `https` and
+    /// `mailto` URLs; anything else is blocked before it gets here.
     public var onOpenURL: ((String) -> Void)?
 
     /// Drives the in-editor link popover. Owned by the package so the popover
