@@ -58,6 +58,17 @@ final class EditorState: ObservableObject {
         adopt(nil)
     }
 
+    /// Copies the open note, including anything typed since the last autosave,
+    /// and opens the copy. Returns nil if there is no note to copy.
+    @discardableResult
+    func duplicateCurrent() throws -> Note? {
+        try persistPendingEdits()
+        guard let url = currentNote?.url else { return nil }
+        let copy = try store.duplicate(url)
+        adopt(copy)
+        return copy
+    }
+
     /// Deletes `note`, then moves the editor on if it was the open one.
     ///
     /// Order is the whole point. Callers used to delete first and switch notes

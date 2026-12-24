@@ -447,4 +447,47 @@ struct EditorStateTests {
             #expect(try read(note.url) == "# Note\n\nunsaved")
         }
     }
+
+    // MARK: - Duplicating
+
+    @Test
+    func duplicatingIncludesThePendingEditAndOpensTheCopy() throws {
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
+            let editor = EditorState(store: store)
+            try editor.open(store.createNote(initialBody: "# Plan"))
+
+            editor.body = "# Plan\n\njust typed"
+            let copy = try #require(try editor.duplicateCurrent())
+
+            #expect(copy.body == "# Plan (copy)\n\njust typed")
+            #expect(editor.currentNote?.url == copy.url)
+            #expect(editor.body == copy.body)
+            #expect(try fileNames(in: folder) == ["Plan (copy).md", "Plan.md"])
+        }
+    }
+
+    @Test
+    func duplicatingABlankDraftDoesNothing() throws {
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
+            let editor = EditorState(store: store)
+            #expect(try editor.duplicateCurrent() == nil)
+            #expect(store.notes.isEmpty)
+        }
+    }
+
+    @Test
+    func duplicatingANoteThatCannotBeSavedThrows() throws {
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
+            let editor = EditorState(store: store)
+            try editor.open(store.createNote(initialBody: "# Plan"))
+            editor.body = "# Plan\n\nunsaved"
+            try withoutWriteAccess(to: folder) {
+                #expect(throws: (any Error).self) { try editor.duplicateCurrent() }
+                #expect(editor.body == "# Plan\n\nunsaved")
+            }
+        }
+    }
 }
