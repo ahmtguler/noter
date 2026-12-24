@@ -82,4 +82,18 @@ struct NoteStoreTests {
             #expect(note.url.lastPathComponent == "Untitled.md")
         }
     }
+
+    @Test
+    func reloadKeepsWhenANoteWasOpened() throws {
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
+            let note = try store.createNote(initialBody: "# Şöyle böyle")
+            store.markOpened(note.url)
+            let opened = try #require(store.notes.first?.openedAt)
+
+            try store.reload()
+
+            #expect(store.notes.first?.openedAt == opened)
+        }
+    }
 }

@@ -103,13 +103,16 @@ final class NoteStore: ObservableObject {
             includingPropertiesForKeys: [.contentModificationDateKey],
             options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants]
         )
+        // The file system doesn't know when a note was last opened here, and the
+        // switcher orders by it, so carry it over.
+        let openedAt = notes.reduce(into: [URL: Date]()) { $0[$1.url] = $1.openedAt }
         notes = contents
             .filter { $0.pathExtension.lowercased() == "md" }
             .compactMap { url in
                 guard let body = try? String(contentsOf: url, encoding: .utf8) else { return nil }
                 let modifiedAt = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
                     .contentModificationDate ?? .distantPast
-                return Note(url: url, body: body, modifiedAt: modifiedAt, openedAt: nil)
+                return Note(url: url, body: body, modifiedAt: modifiedAt, openedAt: openedAt[url])
             }
             .sorted { $0.modifiedAt > $1.modifiedAt }
     }
