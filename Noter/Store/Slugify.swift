@@ -132,7 +132,7 @@ enum Slugify {
     static let maxComponentLength = 255
 
     /// Leaves room for the extension and a two-digit collision counter.
-    private static let maxStemLength = maxComponentLength - " 99.md".utf8.count
+    static let maxStemLength = maxComponentLength - " 99.md".utf8.count
 
     /// Shortens `name` to `limit` a whole character at a time, so an emoji or
     /// accented letter is dropped rather than cut in half.
