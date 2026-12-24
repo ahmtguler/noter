@@ -38,7 +38,9 @@ final class PanelKeyMonitor {
 
     func handle(_ event: NSEvent) -> NSEvent? {
         guard let panel, panel.isKeyWindow else { return event }
-        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        // Not the whole device-independent mask: that includes Caps Lock, which
+        // would make every chord below stop matching.
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
         // ⇧⌘⌫ — delete the active note (the open note, or the switcher's
         // highlighted row). keyCode 51 is delete/backspace; matching the code
         // avoids the awkward DEL character `charactersIgnoringModifiers` yields.
