@@ -52,7 +52,10 @@ final class AppViewModel: ObservableObject {
     ///
     /// Text the old vault wouldn't take becomes a new note in the new one. A
     /// folder that stopped accepting writes is a likely reason to switch.
-    func reloadVault() {
+    ///
+    /// Returns false, with the old vault still open, if the new one can't be used.
+    @discardableResult
+    func reloadVault() -> Bool {
         let unsaved = editor.flush() ? nil : editor.body
         do {
             let newStore = try NoteStore(folder: resolveFolder(defaults), defaults: defaults)
@@ -63,8 +66,10 @@ final class AppViewModel: ObservableObject {
             }
             store = newStore
             editor = newEditor
+            return true
         } catch {
             NSLog("[Noter] failed to reload vault: \(error)")
+            return false
         }
     }
 }

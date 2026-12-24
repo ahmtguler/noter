@@ -10,30 +10,64 @@ import Foundation
 @MainActor
 final class SubfolderDraft: ObservableObject {
     @Published var text: String
+    /// Why the last name wasn't accepted; nil if it was.
+    @Published private(set) var rejection: String?
+
+    /// What the field was last filled with. Only a difference from this is the
+    /// user's doing: the stored value may have changed since, or hold spaces
+    /// that trimming would turn into another folder.
+    private var loaded: String
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        text = Self.stored(in: defaults)
+        loaded = Self.stored(in: defaults)
+        text = loaded
     }
 
-    /// Stores the name if it's usable, otherwise puts the current one back.
-    /// Returns whether the setting changed, meaning the vault needs a reload.
+    /// Stores an edited name and moves the app to that folder. If the folder
+    /// can't be used the old name goes back, because Noter couldn't start with
+    /// a stored name it can't open.
+    ///
+    /// `vaultChanged` reloads even if the name is the same.
+    func apply(to app: AppViewModel, vaultChanged: Bool = false) {
+        let previous = defaults.string(forKey: SettingsKey.subfolder)
+        let name = text
+        let isNew = commit()
+        guard isNew || vaultChanged else { return }
+        rejection = nil
+        guard !app.reloadVault(), isNew else { return }
+        defaults.set(previous, forKey: SettingsKey.subfolder)
+        reset()
+        rejection = "“\(name)” can’t be used as a folder."
+        if vaultChanged {
+            app.reloadVault()
+        }
+    }
+
+    /// Stores the name if it was edited into a usable one, otherwise shows the
+    /// current one again. Returns whether the setting changed.
     func commit() -> Bool {
         let current = Self.stored(in: defaults)
         let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, name != current else {
-            text = current
+        guard text != loaded, !name.isEmpty, name != current else {
+            show(current)
             return false
         }
         defaults.set(name, forKey: SettingsKey.subfolder)
-        text = name
+        show(name)
         return true
     }
 
     /// Picks up a value stored elsewhere, dropping anything uncommitted.
     func reset() {
-        text = Self.stored(in: defaults)
+        show(Self.stored(in: defaults))
+        rejection = nil
+    }
+
+    private func show(_ name: String) {
+        loaded = name
+        text = name
     }
 
     private static func stored(in defaults: UserDefaults) -> String {

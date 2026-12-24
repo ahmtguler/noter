@@ -72,17 +72,15 @@ struct FirstLaunchView: View {
 
     private func pickVault() {
         guard VaultPicker.chooseAndSave() else { return }
-        _ = subfolder.commit()
-        app.reloadVault()
+        subfolder.apply(to: app, vaultChanged: true)
         refreshVaultPath()
     }
 
     /// The subfolder may have been edited after the vault was chosen, which is
     /// when it was last applied.
     private func finish() {
-        if subfolder.commit() {
-            app.reloadVault()
-        }
+        subfolder.apply(to: app)
+        guard subfolder.rejection == nil else { return }
         onDone()
     }
 
