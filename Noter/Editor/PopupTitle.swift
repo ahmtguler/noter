@@ -17,7 +17,16 @@ struct PopupTitle: Equatable {
     /// changes when the file is renamed, so it lagged behind the first line.
     init(body: String, filename: String?) {
         let title = Slugify.title(from: body)
-        full = title.isEmpty ? filename ?? "New note" : title
-        display = full.count <= Self.limit ? full : full.prefix(Self.limit - 2) + "…"
+        // A conflict copy has the same first line as the original, so its marker
+        // is what tells the two apart. It survives shortening for that reason.
+        let marker = filename.flatMap(Slugify.conflictMarker(in:)) ?? ""
+        var name = title.isEmpty ? filename ?? "New note" : title
+        if !marker.isEmpty, name.hasSuffix(marker) {
+            name.removeLast(marker.count)
+        }
+        full = name + marker
+        display = full.count <= Self.limit
+            ? full
+            : name.prefix(Self.limit - 2 - marker.count) + "…" + marker
     }
 }

@@ -18,6 +18,11 @@ struct PanelKeyMonitorTests {
     }
 
     @Test
+    func chordsWorkWithCapsLockOn() throws {
+        #expect(try posts(.noterHidePanel, for: event("W", keyCode: 13, modifiers: [.command, .capsLock])) == 1)
+    }
+
+    @Test
     func holdingDeleteRemovesOnlyOneNote() throws {
         let chord: NSEvent.ModifierFlags = [.command, .shift]
         #expect(try posts(.noterDeleteActiveNote, for: event("\u{7F}", keyCode: 51, modifiers: chord)) == 1)

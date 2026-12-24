@@ -15,6 +15,14 @@ struct PopupTitleTests {
     }
 
     @Test
+    func keepsTheMarkerOfAConflictCopy() {
+        #expect(PopupTitle(body: "# Plan", filename: "Plan (conflict)").display == "Plan (conflict)")
+        #expect(PopupTitle(body: "", filename: "Plan (conflict) 2").display == "Plan (conflict) 2")
+        let long = PopupTitle(body: String(repeating: "a", count: 40), filename: "aaa (conflict)")
+        #expect(long.display == String(repeating: "a", count: 17) + "… (conflict)")
+    }
+
+    @Test
     func shortensLongTitlesButKeepsTheFullText() {
         let long = String(repeating: "a", count: 31)
         let title = PopupTitle(body: long, filename: nil)
