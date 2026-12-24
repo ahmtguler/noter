@@ -50,7 +50,7 @@ struct CommandPaletteOverlay: View {
                             }
                         case .trash:
                             if trashedSnapshot.isEmpty {
-                                emptyTrashState
+                                OverlayEmptyState(systemName: "tray", message: "Nothing in Recently Deleted")
                             } else {
                                 ForEach(Array(trashedSnapshot.enumerated()), id: \.element.id) { index, note in
                                     Button {
@@ -155,19 +155,6 @@ struct CommandPaletteOverlay: View {
         }
         let plural = trashedSnapshot.count == 1 ? "" : "s"
         return "\(trashedSnapshot.count) note\(plural) · auto-removed after 14 days"
-    }
-
-    private var emptyTrashState: some View {
-        VStack(spacing: 6) {
-            Image(systemName: "tray")
-                .font(.system(size: 24, weight: .light))
-                .foregroundStyle(.tertiary)
-            Text("Nothing in Recently Deleted")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 36)
     }
 
     // MARK: - Commands

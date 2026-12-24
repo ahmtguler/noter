@@ -98,3 +98,24 @@ struct OverlayRowIconButton: View {
         .background(NativeTooltip(text: tooltip))
     }
 }
+
+/// Shown in place of a list that has nothing in it.
+struct OverlayEmptyState: View {
+    let systemName: String
+    let message: String
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: systemName)
+                .font(.system(size: 24, weight: .light))
+                .foregroundStyle(.tertiary)
+            Text(message)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 36)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(message)
+    }
+}
