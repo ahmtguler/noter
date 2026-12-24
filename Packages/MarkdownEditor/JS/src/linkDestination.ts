@@ -52,6 +52,7 @@ export interface ParsedLink {
 const ANGLE_DESTINATION = /<(?:\\.|[^<>\n\\])*>/y;
 const TITLE = /"(?:\\[^]|[^"\\])*"|'(?:\\[^]|[^'\\])*'|\((?:\\[^]|[^()\\])*\)/y;
 const WHITESPACE = /\s*/y;
+const BACKTICKS = /`+/y;
 
 /**
  * Parses the inline link that starts at `start`, or returns null.
@@ -100,11 +101,24 @@ function scanBalanced(
     for (let i = start; i < text.length; i++) {
         const character = text[i];
         if (character === "\\") i++;
+        else if (character === "`" && !stopAtSpace) i = codeSpanEnd(text, i) - 1;
         else if (character === open) depth++;
         else if (character === close && depth-- === 0) return i;
         else if (stopAtSpace && /\s/.test(character)) return i;
     }
     return -1;
+}
+
+/**
+ * Returns the offset just past the code span opening at `start`, in which
+ * brackets are plain text. Backticks without a match only skip themselves.
+ */
+function codeSpanEnd(text: string, start: number): number {
+    const fence = matchAt(BACKTICKS, text, start);
+    for (const { 0: run, index } of text.slice(start + fence.length).matchAll(/`+/g)) {
+        if (run === fence) return start + fence.length + index + run.length;
+    }
+    return start + fence.length;
 }
 
 /** Runs a sticky regex at `pos` and returns what it matched, or "". */

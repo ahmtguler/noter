@@ -83,6 +83,9 @@ describe("parseLink", () => {
         ["[![alt](img)](u)", "![alt](img)", "u", ""],
         ['[x](u "a (title)")', "x", "u", '"a (title)"'],
         ["[x]()", "x", "", ""],
+        ["[`]a`](u)", "`]a`", "u", ""],
+        ["[``]`]``](u)", "``]`]``", "u", ""],
+        ["[a ` b](u)", "a ` b", "u", ""],
     ])("parses %s", (text, label, destination, title) => {
         expect(parseLink(text)).toEqual({ label, destination, title, end: text.length });
     });
