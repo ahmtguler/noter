@@ -64,25 +64,8 @@ struct SwitcherOverlay: View {
             }
         }
         .frame(width: 380, height: 360)
-        // Arrow cursor over the whole panel, *including* the search field —
-        // the field's editor is neutered (ArrowCursorFieldEditor) so it can't
-        // re-assert the I-beam and flicker against this claim. See SearchField.
-        .background(ArrowCursorArea())
-        .background(
-            VisualEffectBackground(material: .hudWindow, blendingMode: .withinWindow)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(.white.opacity(0.08), lineWidth: 0.5)
-        )
-        .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
+        .overlayPanelChrome()
         .onChange(of: query) { _, _ in selectedIndex = 0 }
-        // The arrow cursor over this panel is owned two ways: ArrowCursorArea
-        // wins the per-event cursorUpdate by z-order, and RootView tells the
-        // editor to suppress its own I-beam while an overlay is up (so the
-        // WKWebView underneath stops asserting it). No run-loop-deferred
-        // NSCursor.set race is needed anymore.
         // ⇧⌘⌫ deletes the highlighted row. PanelKeyMonitor intercepts the
         // chord before SearchField sees it, so it arrives as a notification.
         .onReceive(NotificationCenter.default.publisher(for: .noterDeleteActiveNote)) { _ in
@@ -166,8 +149,6 @@ struct SwitcherRow: View {
     let onPin: () -> Void
     let onDelete: () -> Void
 
-    @State private var isHovering = false
-
     var body: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
@@ -197,78 +178,18 @@ struct SwitcherRow: View {
                 }
             }
             Spacer(minLength: 0)
-            RowIconButton(
+            OverlayRowIconButton(
                 systemName: isPinned ? "pin.fill" : "pin",
                 tooltip: isPinned ? "Unpin" : "Pin",
                 tint: isPinned ? .accentColor : nil,
                 action: onPin
             )
-            RowIconButton(
+            OverlayRowIconButton(
                 systemName: "trash",
                 tooltip: "Delete",
-                tint: nil,
                 action: onDelete
             )
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(rowBackground)
-        )
-        .padding(.horizontal, 6)
-        .padding(.vertical, 1)
-        // contentShape AFTER the outer padding so the whole row rect
-        // (including the spacer between the title and the icons) is
-        // hit-testable for the wrapping Button. Without this, the Spacer
-        // region wasn't registering clicks.
-        .contentShape(Rectangle())
-        .onHover { isHovering = $0 }
-    }
-
-    private var rowBackground: Color {
-        if isSelected {
-            return Color.accentColor.opacity(0.22)
-        }
-        if isHovering {
-            return Color.primary.opacity(0.08)
-        }
-        return .clear
-    }
-}
-
-/// Hover-aware icon button with a tooltip. Wrapped in a SwiftUI Button so
-/// the click is consumed and doesn't bubble up to the row's button —
-/// without this the row's commit-selection handler ran in the same tick,
-/// closing the switcher before the user could see the pin/delete take
-/// effect.
-private struct RowIconButton: View {
-    let systemName: String
-    let tooltip: String
-    let tint: Color?
-    let action: () -> Void
-
-    @State private var isHovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(tint.map { AnyShapeStyle($0) }
-                    ?? AnyShapeStyle(HierarchicalShapeStyle.secondary))
-                .frame(width: 26, height: 24)
-                .background(
-                    RoundedRectangle(cornerRadius: 5)
-                        // Stronger fill than the row's hover tint so the
-                        // icon's hit-target is distinguishable when the row
-                        // itself is also highlighted underneath.
-                        .fill(isHovering ? Color.primary.opacity(0.18) : .clear)
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
-        .background(NativeTooltip(text: tooltip))
+        .overlayRow(isSelected: isSelected)
     }
 }
