@@ -46,6 +46,19 @@ final class PanelController: NSObject {
                 self?.applyAppearance()
             }
         }
+        // The X button and ⌘W. Selector-based so it runs synchronously and
+        // needs no token to remove.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(hideRequested),
+            name: .noterHidePanel,
+            object: nil
+        )
+    }
+
+    @objc
+    private func hideRequested() {
+        hide()
     }
 
     /// `isolated` so the deinit runs on the main actor, where the observer
