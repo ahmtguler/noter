@@ -27,6 +27,11 @@ final class PanelController: NSObject {
     }()
 
     var onWillShow: (() -> Void)?
+    /// Fires when the popup regains key focus after losing it, but not for the
+    /// focus that `show()` itself causes. `onWillShow` already covers that, and
+    /// a pinned popup otherwise never shows again to trigger it.
+    var onDidBecomeKey: (() -> Void)?
+    private var lostKeySinceShow = false
 
     init(
         defaults: UserDefaults = .standard,
@@ -84,6 +89,7 @@ final class PanelController: NSObject {
         applyAppearance()
         restoreFrame(into: panel)
         suppressHideUntil = Date().addingTimeInterval(suppressHideWindow)
+        lostKeySinceShow = false
         NSApp.activate(ignoringOtherApps: true)
         panel.orderFrontRegardless()
         panel.makeKey()
@@ -180,9 +186,19 @@ extension PanelController: NSWindowDelegate {
         persistFrame()
     }
 
+    func windowDidBecomeKey(_: Notification) {
+        guard lostKeySinceShow else { return }
+        lostKeySinceShow = false
+        // Focus can bounce once while the app activates; the show that caused
+        // it read the vault a moment ago.
+        guard !isJustShown else { return }
+        onDidBecomeKey?()
+    }
+
     func windowDidResignKey(_: Notification) {
+        lostKeySinceShow = true
         guard !defaults.bool(forKey: SettingsKey.pinned) else { return }
-        if let suppressUntil = suppressHideUntil, Date() < suppressUntil {
+        if isJustShown {
             return
         }
         // Don't hide if focus moved to another window of *this* app (most
@@ -195,6 +211,11 @@ extension PanelController: NSWindowDelegate {
             return
         }
         hide()
+    }
+
+    private var isJustShown: Bool {
+        guard let suppressHideUntil else { return false }
+        return Date() < suppressHideUntil
     }
 
     private var hasOtherVisibleAppWindow: Bool {

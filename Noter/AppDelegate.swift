@@ -50,6 +50,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 else { return }
                 viewModel.editor.startBlankDraft()
             }
+            // A pinned popup can stay open for hours, so showing it isn't the
+            // only moment the vault may have moved on. Refresh only: the idle
+            // reset above must not swap out a note that never left the screen.
+            controller.onDidBecomeKey = { viewModel.refreshFromDisk() }
             panelController = controller
             preferencesController = PreferencesWindowController(app: viewModel)
 
