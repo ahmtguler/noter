@@ -66,6 +66,37 @@ describe("requesting a link", () => {
     });
 });
 
+describe("requesting a link where none fits", () => {
+    function posts(marked: string) {
+        const test = testView(marked);
+        test.run("link");
+        return test.posted;
+    }
+
+    it("takes a bare address whole", () => {
+        expect(posts("see https://ex.com/f|oo now")).toMatchObject([
+            { kind: "linkCreateRequest", from: 4, to: 22 },
+        ]);
+    });
+
+    it("does nothing inside code or autolink brackets", () => {
+        expect(posts("run `f|oo` now")).toEqual([]);
+        expect(posts("```\nf|oo\n```")).toEqual([]);
+        expect(posts("see <https://ex.com/f|oo> now")).toEqual([]);
+    });
+
+    it("still offers a link whose label is code", () => {
+        expect(posts("[`f|oo`](https://e.org)")).toMatchObject([{ kind: "linkInspect", from: 0 }]);
+    });
+
+    it("leaves images alone, but not a link around one", () => {
+        expect(posts("see ![a|lt](p.png) x")).toEqual([]);
+        expect(posts("[![a|lt](p.png)](https://e.org)")).toMatchObject([
+            { kind: "linkInspect", url: "https://e.org" },
+        ]);
+    });
+});
+
 describe("headings", () => {
     // The regression: the new caret position came out negative and CodeMirror
     // threw, so the button did nothing.
@@ -152,6 +183,28 @@ describe("lists, quotes and to-dos", () => {
         test.view.dispatch({ selection: { anchor: 3, head: 0 } });
         test.run("bulletList");
         expect(test.view.state.selection.main).toMatchObject({ anchor: 7, head: 2 });
+    });
+});
+
+describe("quotes around other blocks", () => {
+    it("converts a list inside a quote instead of nesting another", () => {
+        expect(after("|> - a\n> - b|", "bulletList")).toBe("- |a\n- b|");
+        expect(after("> 1. |a", "numberedList")).toBe("1. |a");
+        expect(after("> - [x] |a", "todo")).toBe("- [x] |a");
+    });
+
+    // The regression: the marker went after each line's own indentation, which
+    // left that indentation outside the quote.
+    it("keeps indentation inside the quote", () => {
+        expect(after("|```\nif x:\n    y()\n```|", "quote")).toBe(
+            "> |```\n> if x:\n>     y()\n> ```|"
+        );
+        expect(after("|- a\n\t- b|", "quote")).toBe("> |- a\n> \t- b|");
+        expect(after("|> - a\n> \t- b|", "quote")).toBe("|- a\n\t- b|");
+    });
+
+    it("doesn't quote a quoted line twice", () => {
+        expect(after("|> a\nb|", "quote")).toBe("> |a\n> b|");
     });
 });
 

@@ -4,7 +4,9 @@
 // wrap or toggle every covered line.
 
 import { EditorView } from "@codemirror/view";
-import { ChangeSpec, EditorSelection, Line } from "@codemirror/state";
+import { syntaxTree } from "@codemirror/language";
+import { ChangeSpec, EditorSelection, EditorState, Line } from "@codemirror/state";
+import type { SyntaxNode } from "@lezer/common";
 import { BlockKind, BlockLine, parseBlockLine } from "./blockMarkers";
 import {
     decodeLinkDestination,
@@ -12,6 +14,7 @@ import {
     findLinkAround,
     parseLink,
 } from "./linkDestination";
+import { linkTargetAt } from "./links";
 
 interface InlineWrap {
     prefix: string;
@@ -233,15 +236,48 @@ function applyHeading(view: EditorView, level: number) {
 }
 
 function toggleBlockKind(view: EditorView, kind: BlockKind) {
+    if (kind === "quote") {
+        toggleQuote(view);
+        return;
+    }
     const nextNumber = makeListNumbering();
     rewriteMarkers(
         view,
         (line) => line.kind === kind,
-        (line) => ({ indent: line.indent, marker: markerFor(kind, line, nextNumber) }),
-        // A blank line ends a quote, so it needs a marker for the selection to
-        // stay one quote. In a list it would only leave an empty item behind.
-        kind === "quote"
+        (line) => ({ indent: line.indent, marker: markerFor(kind, line, nextNumber) })
     );
+}
+
+/// Unlike the other kinds a quote contains blocks, so its marker goes in front
+/// of what the lines already hold instead of replacing it. It lands at the
+/// indentation all of them share: any deeper and the rest, which is what nests
+/// a list or indents code, would end up outside the quote.
+function toggleQuote(view: EditorView) {
+    const parsed = parsedSelection(view);
+    const withText = parsed.filter(({ line }) => line.text.trim().length > 0);
+    if (withText.length > 0 && withText.every(({ block }) => block.kind === "quote")) {
+        applyMarkerEdits(view, withText.map((entry) => markerEdit(entry, entry.block.indent, "")));
+        return;
+    }
+    const shared = sharedIndent(withText.length > 0 ? withText : parsed);
+    // Blank lines are included, since one without a marker ends the quote.
+    const edits = parsed.map(({ line, block }): MarkerEdit => {
+        const from = line.from + Math.min(shared, block.indent.length);
+        const isQuoted = block.kind === "quote" && block.indent.length === shared;
+        const to = isQuoted ? from + block.marker.length : from;
+        return { from, to, oldIndent: 0, newIndent: 0, insert: "> " };
+    });
+    applyMarkerEdits(view, edits);
+}
+
+/// Length of the longest leading whitespace all the lines have in common.
+function sharedIndent(lines: ParsedLine[]): number {
+    const [first, ...rest] = lines.map(({ block }) => block.indent);
+    let length = first.length;
+    for (const indent of rest) {
+        while (!indent.startsWith(first.slice(0, length))) length--;
+    }
+    return length;
 }
 
 function markerFor(
@@ -252,7 +288,7 @@ function markerFor(
     if (kind === "numberedList") return `${nextNumber(line.indent)}. `;
     // Extending a to-do list over its neighbours must not untick finished items.
     if (kind === "todo") return line.checked ? "- [x] " : "- [ ] ";
-    return kind === "quote" ? "> " : "- ";
+    return "- ";
 }
 
 /// Counts up per indent level, restarting a nested list each time its parent
@@ -270,31 +306,66 @@ function makeListNumbering(): (indent: string) => number {
     };
 }
 
+interface ParsedLine {
+    line: Line;
+    block: BlockLine;
+}
+
+function parsedSelection(view: EditorView): ParsedLine[] {
+    return selectedLines(view).map((line) => ({ line, block: parseBlockLine(line.text) }));
+}
+
 /// Toggles the block marker of every selected line: removes it when all of them
 /// satisfy `isActive`, otherwise gives each the opening `replacement` returns.
 function rewriteMarkers(
     view: EditorView,
     isActive: (line: BlockLine) => boolean,
-    replacement: (line: BlockLine) => { indent: string; marker: string },
-    includeBlankLines = false
+    replacement: (line: BlockLine) => { indent: string; marker: string }
 ) {
-    const parsed = selectedLines(view).map((line) => ({ line, block: parseBlockLine(line.text) }));
+    const parsed = parsedSelection(view);
     const withText = parsed.filter(({ line }) => line.text.trim().length > 0);
     const isRemoving = withText.length > 0 && withText.every(({ block }) => isActive(block));
     // With nothing but blank lines selected, mark them so typing can start.
-    const targets = withText.length === 0 || includeBlankLines ? parsed : withText;
-
+    // Otherwise they would only leave empty items behind.
+    const targets = withText.length === 0 ? parsed : withText;
     const edits = targets.map(({ line, block }) => {
-        const opening = isRemoving ? { indent: block.indent, marker: "" } : replacement(block);
-        return {
-            from: line.from,
-            to: line.from + block.indent.length + block.marker.length,
-            oldIndent: block.indent.length,
-            newIndent: opening.indent.length,
-            insert: opening.indent + opening.marker,
-        };
+        if (isRemoving) return markerEdit({ line, block }, block.indent, "");
+        const whole = withQuotedMarker(block);
+        const opening = replacement(whole);
+        return markerEdit({ line, block: whole }, opening.indent, opening.marker);
     });
+    applyMarkerEdits(view, edits);
+}
 
+/// Takes the marker inside a quote as part of the quote's own, so converting
+/// `> - a` replaces both rather than leaving a second list marker behind.
+function withQuotedMarker(block: BlockLine): BlockLine {
+    if (block.kind !== "quote") return block;
+    const inner = parseBlockLine(block.content);
+    if (!inner.kind) return block;
+    return { ...inner, indent: block.indent, marker: block.marker + inner.indent + inner.marker };
+}
+
+interface MarkerEdit {
+    from: number;
+    to: number;
+    /// How much of the replaced and of the inserted text is indentation.
+    oldIndent: number;
+    newIndent: number;
+    insert: string;
+}
+
+function markerEdit({ line, block }: ParsedLine, indent: string, marker: string): MarkerEdit {
+    return {
+        from: line.from,
+        to: line.from + block.indent.length + block.marker.length,
+        oldIndent: block.indent.length,
+        newIndent: indent.length,
+        insert: indent + marker,
+    };
+}
+
+function applyMarkerEdits(view: EditorView, edits: MarkerEdit[]) {
     /// Keeps a caret on the character it was on. One that sat in or before the
     /// old marker lands after the new one, where typing continues the text.
     const mapPosition = (pos: number): number => {
@@ -335,9 +406,7 @@ function selectedLines(view: EditorView): Line[] {
 /// Ticks every to-do on the selected lines, or unticks them when all are done.
 /// Returns false when there is none, so the key can fall through.
 export function toggleTaskCheckbox(view: EditorView): boolean {
-    const tasks = selectedLines(view)
-        .map((line) => ({ line, block: parseBlockLine(line.text) }))
-        .filter(({ block }) => block.kind === "todo");
+    const tasks = parsedSelection(view).filter(({ block }) => block.kind === "todo");
     if (tasks.length === 0) return false;
     const insert = tasks.every(({ block }) => block.checked) ? " " : "x";
     view.dispatch({
@@ -392,10 +461,18 @@ function requestLinkPopover(view: EditorView, post: PostFn) {
     const state = view.state;
     const sel = state.selection.main;
 
+    const target = sel.empty
+        ? (linkTargetAt(state, sel.head, 1) ?? linkTargetAt(state, sel.head, -1))
+        : null;
+    // Link syntax is just text inside code, unless the code is a link's label.
+    if (sel.empty && !target?.editable && isInCode(state, sel.head)) return;
+
     // Links don't nest: inside an existing one, offer that link instead.
     const line = state.doc.lineAt(sel.from);
     const link = findLinkAround(line.text, sel.from - line.from, sel.to - line.from);
     if (link) {
+        // An image has the same shape, but isn't a link to edit or remove.
+        if (/(^|[^\\])!$/.test(line.text.slice(0, link.start))) return;
         const from = line.from + link.start;
         const rect = rangeRect(view, from + 1, from + 1 + link.label.length);
         if (!rect) return;
@@ -404,7 +481,10 @@ function requestLinkPopover(view: EditorView, post: PostFn) {
         return;
     }
 
-    const range = sel.empty ? state.wordAt(sel.head) : sel;
+    // `<https://…>` is a link already, and brackets around it would nest.
+    if (target && state.sliceDoc(target.from - 1, target.from) === "<") return;
+    // A bare address goes in whole: linking one word of it would break it.
+    const range = sel.empty ? (target ?? state.wordAt(sel.head)) : sel;
     // Nothing selected and no word at the caret: there is no text to link.
     if (!range) return;
     const rect = rangeRect(view, range.from, range.to);
@@ -412,6 +492,19 @@ function requestLinkPopover(view: EditorView, post: PostFn) {
     // Show which word is about to become the link.
     if (sel.empty) view.dispatch({ selection: EditorSelection.single(range.from, range.to) });
     post({ kind: "linkCreateRequest", from: range.from, to: range.to, rect });
+}
+
+function isInCode(state: EditorState, pos: number): boolean {
+    const codeNodes = ["InlineCode", "FencedCode", "CodeBlock"];
+    for (const side of [-1, 1] as const) {
+        let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, side);
+        for (; node; node = node.parent) {
+            // Touching the outside of a span isn't being in it.
+            const isInside = node.from < pos && pos < node.to;
+            if (isInside && codeNodes.includes(node.name)) return true;
+        }
+    }
+    return false;
 }
 
 function rangeRect(view: EditorView, from: number, to: number) {
