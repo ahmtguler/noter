@@ -88,12 +88,13 @@ function applyInlineWrap(view: EditorView, wrap: InlineWrap) {
     const doc = state.doc;
     const sliced = doc.sliceString(range.from, range.to);
 
+    if (sliced.includes("\n")) {
+        applyInlineWrapPerLine(view, wrap);
+        return;
+    }
+
     // Selection covers wrap markers themselves — strip them.
-    if (
-        sliced.length >= prefix.length + suffix.length &&
-        sliced.startsWith(prefix) &&
-        sliced.endsWith(suffix)
-    ) {
+    if (isWrapped(sliced, wrap)) {
         const inner = sliced.slice(prefix.length, sliced.length - suffix.length);
         view.dispatch({
             changes: { from: range.from, to: range.to, insert: inner },
@@ -164,6 +165,61 @@ function applyInlineWrap(view: EditorView, wrap: InlineWrap) {
         ),
         scrollIntoView: true,
     });
+}
+
+/// Inline styles end at the end of a block, so markers around several lines
+/// style nothing and break up lists. Each line's text gets its own pair.
+function applyInlineWrapPerLine(view: EditorView, wrap: InlineWrap) {
+    const { state } = view;
+    const { from, to } = state.selection.main;
+    const segments = parsedSelection(view).flatMap(({ line, block }) => {
+        const { indent, marker } = withQuotedMarker(block);
+        const start = Math.max(from, line.from + indent.length + marker.length);
+        const text = state.sliceDoc(start, Math.max(start, Math.min(to, line.to)));
+        const trimmed = text.trim();
+        if (!trimmed) return [];
+        // Markers next to a space on the inside don't count as emphasis.
+        const segmentStart = start + text.indexOf(trimmed);
+        return [{ from: segmentStart, to: segmentStart + trimmed.length, text: trimmed }];
+    });
+    if (segments.length === 0) return;
+
+    const { prefix, suffix } = wrap;
+    const isRemoving = segments.every(({ text }) => isWrapped(text, wrap));
+    const changes = state.changes(
+        segments
+            .filter(({ text }) => isRemoving || !isWrapped(text, wrap))
+            .flatMap((segment): ChangeSpec[] =>
+                isRemoving
+                    ? [
+                          { from: segment.from, to: segment.from + prefix.length },
+                          { from: segment.to - suffix.length, to: segment.to },
+                      ]
+                    : [
+                          { from: segment.from, insert: prefix },
+                          { from: segment.to, insert: suffix },
+                      ]
+            )
+    );
+    view.dispatch({
+        changes,
+        // Takes in the outer markers, so the same command undoes itself.
+        selection: EditorSelection.single(
+            changes.mapPos(segments[0].from, -1),
+            changes.mapPos(segments[segments.length - 1].to, 1)
+        ),
+        scrollIntoView: true,
+    });
+}
+
+/// Whether `text` starts and ends with the style's own markers.
+function isWrapped(text: string, { prefix, suffix, singleCharMarker }: InlineWrap): boolean {
+    if (text.length < prefix.length + suffix.length) return false;
+    if (!text.startsWith(prefix) || !text.endsWith(suffix)) return false;
+    if (!singleCharMarker) return true;
+    // `**bold**` starts with `*` too, but only `*a*` and `***a***` are italic.
+    const run = text.length - text.replace(new RegExp(`^${escapeRegExp(prefix)}+`), "").length;
+    return run % 2 === 1;
 }
 
 function abutsDoubledMarker(

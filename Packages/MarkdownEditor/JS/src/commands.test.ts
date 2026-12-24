@@ -97,6 +97,25 @@ describe("requesting a link where none fits", () => {
     });
 });
 
+describe("inline styles", () => {
+    it("wraps each selected line's text, not the lines as a whole", () => {
+        expect(after("|- a\n\n> 1. b |", "bold")).toBe("- |**a**\n\n> 1. **b**| ");
+        expect(after("one t|wo\nthr|ee", "italic")).toBe("one t|*wo*\n*thr*|ee");
+    });
+
+    it("undoes itself, and completes a partly styled selection", () => {
+        expect(after("- |**a**\n- **b**|", "bold")).toBe("- |a\n- b|");
+        expect(after("|- **a**\n- b|", "bold")).toBe("- |**a**\n- **b**|");
+    });
+
+    // The regression: `**bold**` lost a star on each side.
+    it("adds italic to selected bold text", () => {
+        expect(after("|**bold**|", "italic")).toBe("*|**bold**|*");
+        expect(after("|***both***|", "italic")).toBe("|**both**|");
+        expect(after("|- **a**\n- **b**|", "italic")).toBe("- |***a***\n- ***b***|");
+    });
+});
+
 describe("headings", () => {
     // The regression: the new caret position came out negative and CodeMirror
     // threw, so the button did nothing.
