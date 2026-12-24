@@ -51,6 +51,11 @@ export function buildTheme(appearance: EditorAppearance, fontSize: number = 14):
             // the panel's right edge instead of touching it.
             ".cm-editor": { paddingRight: "4px" },
             ".cm-line": { padding: "0" },
+            // Everything that opens on click, marked by decorations.ts.
+            ".cm-link-target": { color: accent, cursor: "pointer" },
+            // Brackets that turned out not to be syntax. The descendant
+            // selector is there to outrank the highlighter's dimmed colour.
+            ".cm-literal, .cm-literal span": { color: "inherit" },
             ".cm-html-underline": { textDecoration: "underline" },
             ".cm-bullet-widget": { color: accent, fontWeight: "700", marginRight: "0px" },
             ".cm-numbered-marker": { color: accent, fontWeight: "600" },
@@ -103,12 +108,8 @@ export function buildTheme(appearance: EditorAppearance, fontSize: number = 14):
         { tag: tags.strong, fontWeight: "700" },
         { tag: tags.emphasis, fontStyle: "italic" },
         { tag: tags.strikethrough, textDecoration: "line-through" },
-        // `cursor: pointer` belongs on the highlight entry, not on a
-        // `.cm-link` rule in the editor theme — CodeMirror autogenerates the
-        // class names for highlight styles, so a static `.cm-link` selector
-        // never matches the visible link span. Putting cursor here means
-        // hovering the rendered text gets the pointer.
-        { tag: tags.link, color: accent, textDecoration: "none", cursor: "pointer" },
+        // No entry for tags.link: the parser gives it to anything in brackets,
+        // `[TODO]` included. Real links are styled by `.cm-link-target`.
         { tag: tags.url, color: accent, textDecoration: "none" },
         {
             tag: tags.monospace,

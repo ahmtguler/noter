@@ -1,0 +1,140 @@
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { ensureSyntaxTree } from "@codemirror/language";
+import { EditorState } from "@codemirror/state";
+import { describe, expect, it } from "vitest";
+
+import { BulletWidget, CheckboxWidget, computeDecorations } from "./decorations";
+
+function parse(doc: string): EditorState {
+    const state = EditorState.create({
+        doc,
+        extensions: markdown({ base: markdownLanguage }),
+    });
+    ensureSyntaxTree(state, doc.length, 5000);
+    return state;
+}
+
+interface Found {
+    from: number;
+    to: number;
+    className?: string;
+    widget?: unknown;
+}
+
+function decorate(doc: string, ranges = [{ from: 0, to: doc.length }]): Found[] {
+    const found: Found[] = [];
+    computeDecorations(parse(doc), ranges).between(0, doc.length, (from, to, value) => {
+        found.push({ from, to, className: value.spec.class, widget: value.spec.widget });
+    });
+    return found;
+}
+
+/// The note as the user reads it: hidden syntax gone, widgets drawn as text.
+function rendered(doc: string): string {
+    let out = "";
+    let pos = 0;
+    for (const { from, to, className, widget } of decorate(doc)) {
+        if (className) continue;
+        out += doc.slice(pos, from);
+        if (widget instanceof BulletWidget) out += "•";
+        if (widget instanceof CheckboxWidget) out += widget.checked ? "☑" : "☐";
+        pos = to;
+    }
+    return out + doc.slice(pos);
+}
+
+/// The text carrying a class, in document order.
+function marked(doc: string, className: string): string[] {
+    return decorate(doc)
+        .filter((deco) => deco.className === className)
+        .map((deco) => doc.slice(deco.from, deco.to));
+}
+
+describe("inline syntax", () => {
+    it.each([
+        ["a **b** *c* ~~d~~ `e`", "a b c d e"],
+        ["# Title", "Title"],
+        ["#", "#"],
+        ["- item", "• item"],
+        ["- [ ] open", "☐open"],
+        ["- [x] done", "☑done"],
+        ["an <u>underlined</u> word", "an underlined word"],
+    ])("renders %j as %j", (doc, expected) => {
+        expect(rendered(doc)).toBe(expected);
+    });
+
+    it("leaves code as it was typed", () => {
+        expect(rendered("```\n- [ ] x\n<u>y</u>\n```")).toBe("\n- [ ] x\n<u>y</u>\n");
+        expect(rendered("`<u>y</u>`")).toBe("<u>y</u>");
+    });
+});
+
+describe("links", () => {
+    it.each([
+        ["[text](https://a.com)", "text"],
+        ['[text](https://a.com "title") tail', "text tail"],
+        ["[https://a.com](https://b.com)", "https://a.com"],
+        ["![alt](photo.png)", "alt"],
+        ["[![alt](badge.svg)](https://a.com)", "alt"],
+    ])("shows only the label of %j", (doc, expected) => {
+        expect(rendered(doc)).toBe(expected);
+    });
+
+    it.each(["see https://example.com ok", "www.example.com", "me@example.com"])(
+        "keeps the bare address %j visible",
+        (doc) => {
+            expect(rendered(doc)).toBe(doc);
+        }
+    );
+
+    it("drops only the brackets of an angle autolink", () => {
+        expect(rendered("<https://example.com>")).toBe("https://example.com");
+    });
+
+    it.each([
+        "[TODO] x",
+        "[[Wiki]]",
+        "[text][ref]",
+        "[TODO https://a.com]",
+        '[ref]: https://a.com "title"',
+        "![](photo.png)",
+        "[](https://a.com)",
+        "[ ](https://a.com)",
+    ])("leaves %j readable in full", (doc) => {
+        expect(rendered(doc)).toBe(doc);
+    });
+
+    it("hides a destination that continues on the next line", () => {
+        expect(rendered('[a](b "t\nu") tail')).toBe("a\n tail");
+    });
+
+    it.each([
+        ["[text](https://a.com)", ["text"]],
+        ["see https://a.com or <https://b.com>", ["https://a.com", "https://b.com"]],
+        ["[TODO https://a.com]", ["https://a.com"]],
+        ["[ref]: https://a.com", ["https://a.com"]],
+        ["[](https://a.com)", ["https://a.com"]],
+        ["[https://a.com](https://b.com)", ["https://a.com"]],
+        ["[TODO] and [[Wiki]]", []],
+        ["![alt](https://a.com/photo.png)", []],
+        ["![](https://a.com/photo.png)", []],
+    ])("makes the right part of %j clickable", (doc, expected) => {
+        expect(marked(doc, "cm-link-target")).toEqual(expected);
+    });
+});
+
+describe("ranges", () => {
+    it("decorates a node that spans two ranges once", () => {
+        const doc = "[text](https://a.com)";
+        const split = decorate(doc, [
+            { from: 0, to: 3 },
+            { from: 4, to: doc.length },
+        ]);
+        expect(split).toEqual(decorate(doc));
+    });
+
+    it("leaves lines outside the ranges alone", () => {
+        const doc = "- [ ] a\n- [ ] b";
+        expect(decorate(doc, [{ from: 0, to: 7 }])).toHaveLength(1);
+    });
+});

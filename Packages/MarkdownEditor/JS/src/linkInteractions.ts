@@ -1,87 +1,93 @@
 // Click + hover behaviour for rendered Markdown links.
 //
 // - Plain click → opens the URL via the Swift host (`openURL`).
-// - Hover for 250ms → posts `linkInspect` so the host can show a popover
+// - Hover for 300ms → posts `linkInspect` so the host can show a popover
 //   with Copy / Edit. The hover position is reported in WKWebView-relative
 //   coordinates (`getBoundingClientRect`); the host translates if needed.
+//   Only for `[text](url)`: the popover's edits are written in that form, and a
+//   bare address already shows everything the popover would.
 //
-// Link nodes come straight from `@codemirror/lang-markdown`'s syntax tree,
-// not from any class on the rendered DOM, so we recover them by resolving
-// the document position at the cursor.
+// The live preview marks what can be opened with `cm-link-target`. Going by
+// that element rather than by the nearest document position keeps the empty
+// space after a link at the end of a line from acting as part of it.
 
-import { EditorView } from "@codemirror/view";
-import { syntaxTree } from "@codemirror/language";
-import { decodeLinkDestination } from "./linkDestination";
+import { EditorView, ViewPlugin, ViewUpdate } from "@codemirror/view";
+
+import { LinkTarget, linkTargetAt } from "./links";
 
 interface BridgePost {
     (msg: object): void;
 }
 
-interface LinkAtPos {
-    url: string;
-    from: number;
-    to: number;
-}
-
 const HOVER_DELAY_MS = 300;
 
 export function makeLinkInteractions(post: BridgePost) {
-    let hoverTimer: number | null = null;
-    let lastHoveredFrom: number | null = null;
+    return ViewPlugin.fromClass(
+        class {
+            hoverTimer: number | null = null;
+            hoveredFrom: number | null = null;
 
-    function clearHover() {
-        if (hoverTimer != null) {
-            window.clearTimeout(hoverTimer);
-            hoverTimer = null;
+            update(update: ViewUpdate) {
+                // The link under a pending hover may have moved or gone.
+                if (update.docChanged) this.clearHover();
+            }
+
+            destroy() {
+                this.clearHover();
+            }
+
+            clearHover() {
+                if (this.hoverTimer != null) window.clearTimeout(this.hoverTimer);
+                this.hoverTimer = null;
+                this.hoveredFrom = null;
+            }
+        },
+        {
+            eventHandlers: {
+                click(event, view) {
+                    const link = linkUnder(event, view);
+                    if (!link) return false;
+                    // Releasing the mouse after selecting link text is also a
+                    // click, but not one meant to open anything.
+                    if (!view.state.selection.main.empty) return false;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    post({ kind: "openURL", url: link.url });
+                    return true;
+                },
+                mousemove(event, view) {
+                    const link = linkUnder(event, view);
+                    if (!link?.editable) {
+                        this.clearHover();
+                        return false;
+                    }
+                    // Same link as last poll — let the existing timer ride.
+                    if (link.from === this.hoveredFrom) return false;
+                    this.clearHover();
+                    this.hoveredFrom = link.from;
+                    this.hoverTimer = window.setTimeout(() => {
+                        this.hoverTimer = null;
+                        const rect = linkRect(view, link);
+                        if (!rect) return;
+                        const { url, from, to } = link;
+                        post({ kind: "linkInspect", url, from, to, rect });
+                    }, HOVER_DELAY_MS);
+                    return false;
+                },
+                mouseleave() {
+                    this.clearHover();
+                    return false;
+                },
+            },
         }
-        lastHoveredFrom = null;
-    }
+    );
+}
 
-    return EditorView.domEventHandlers({
-        click(event, view) {
-            const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
-            if (pos == null) return false;
-            const link = linkAt(view, pos);
-            if (!link) return false;
-            event.preventDefault();
-            event.stopPropagation();
-            post({ kind: "openURL", url: link.url });
-            return true;
-        },
-        mousemove(event, view) {
-            const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
-            if (pos == null) {
-                clearHover();
-                return false;
-            }
-            const link = linkAt(view, pos);
-            if (!link) {
-                clearHover();
-                return false;
-            }
-            // Same link as last poll — let the existing timer ride.
-            if (link.from === lastHoveredFrom) return false;
-            clearHover();
-            lastHoveredFrom = link.from;
-            hoverTimer = window.setTimeout(() => {
-                hoverTimer = null;
-                const rect = linkRect(view, link);
-                if (!rect) return;
-                post({
-                    kind: "linkInspect",
-                    url: link.url,
-                    from: link.from,
-                    to: link.to,
-                    rect,
-                });
-            }, HOVER_DELAY_MS);
-            return false;
-        },
-        mouseleave(_event, _view) {
-            clearHover();
-            return false;
-        },
-    });
+function linkUnder(event: MouseEvent, view: EditorView): LinkTarget | null {
+    if (!(event.target instanceof Element)) return null;
+    const element = event.target.closest(".cm-link-target");
+    if (!element) return null;
+    return linkTargetAt(view.state, view.posAtDOM(element));
 }
 
 /// Returns the on-screen bounds of the visible link text (which is what the
@@ -90,52 +96,14 @@ export function makeLinkInteractions(post: BridgePost) {
 /// than any source-text DOM node.
 function linkRect(
     view: EditorView,
-    link: LinkAtPos
+    link: LinkTarget
 ): { x: number; y: number; width: number; height: number } | null {
-    // The visible portion of `[text](url)` is `text` — coords on the inner
-    // bracket boundary give us the start of the visible text, and one
-    // position before the closing bracket gives the end.
-    const visibleStart = link.from + 1; // skip "["
-    const visibleEnd = findVisibleEnd(view, link);
-    const start = view.coordsAtPos(visibleStart, 1);
-    const end = view.coordsAtPos(visibleEnd, -1);
+    const start = view.coordsAtPos(link.visible.from, 1);
+    const end = view.coordsAtPos(link.visible.to, -1);
     if (!start || !end) return null;
     const x = Math.min(start.left, end.left);
     const right = Math.max(start.right, end.right);
     const y = Math.min(start.top, end.top);
     const bottom = Math.max(start.bottom, end.bottom);
     return { x, y: y, width: right - x, height: bottom - y };
-}
-
-/// Finds the position right before the closing `]` so coordsAtPos lands on
-/// the last visible character. Falls back to `link.to - 1` if the doc text
-/// doesn't match the expected shape.
-function findVisibleEnd(view: EditorView, link: LinkAtPos): number {
-    const text = view.state.sliceDoc(link.from, link.to);
-    const close = text.indexOf("](");
-    if (close < 0) return link.to - 1;
-    return link.from + close;
-}
-
-/// Walks the syntax tree at `pos` for an enclosing Link node and returns
-/// {url, from, to} of the full link expression. Null if not inside a link.
-function linkAt(view: EditorView, pos: number): LinkAtPos | null {
-    const tree = syntaxTree(view.state);
-    let node = tree.resolveInner(pos, -1);
-    while (node) {
-        if (node.type.name === "Link") {
-            let urlNode = node.firstChild;
-            while (urlNode) {
-                if (urlNode.type.name === "URL") {
-                    const raw = view.state.sliceDoc(urlNode.from, urlNode.to).trim();
-                    return { url: decodeLinkDestination(raw), from: node.from, to: node.to };
-                }
-                urlNode = urlNode.nextSibling;
-            }
-            return null;
-        }
-        if (!node.parent) return null;
-        node = node.parent;
-    }
-    return null;
 }
