@@ -11,7 +11,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var preferencesObserver: NSObjectProtocol?
     private(set) var app: AppViewModel?
 
+    /// `NoterTests` is hosted by the real app (`TEST_HOST`), under the real
+    /// bundle id and so inside the user's own sandbox container. Launching
+    /// normally there opened their actual vault, ran the trash purge on it, and
+    /// pointed their login item at whichever DerivedData build was under test.
+    private static var isHostingTests: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
+
     func applicationDidFinishLaunching(_: Notification) {
+        guard !Self.isHostingTests else { return }
+
         // Re-apply the launch-at-login intent before anything else. Installing a
         // new build replaces the app bundle, which can invalidate the existing
         // SMAppService registration — without this the feature would quietly
