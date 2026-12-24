@@ -1,5 +1,22 @@
 import Foundation
 
+/// An inbound message plus the document it refers to. See `DocumentSession`.
+struct InboundEnvelope: Decodable {
+    let message: InboundMessage
+    let generation: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case generation
+    }
+
+    init(from decoder: Decoder) throws {
+        message = try InboundMessage(from: decoder)
+        // Lenient: a malformed number shouldn't cost the user their edit.
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        generation = try? container.decodeIfPresent(Int.self, forKey: .generation)
+    }
+}
+
 /// Messages the JS layer can send to Swift. Decoded from the `kind` field.
 enum InboundMessage: Decodable {
     case ready
@@ -27,6 +44,15 @@ enum InboundMessage: Decodable {
         case from
         case to
         case rect
+    }
+
+    /// Whether the message describes the open document, and so means nothing
+    /// once that document has been replaced.
+    var concernsDocument: Bool {
+        switch self {
+        case .textChanged, .selectionChanged, .linkInspect, .linkCreateRequest: true
+        case .ready, .logging, .openURL: false
+        }
     }
 
     init(from decoder: Decoder) throws {
@@ -89,7 +115,8 @@ struct LinkCreatePayload: Decodable, Equatable {
 
 /// Messages Swift sends to JS. Encoded as JSON and applied via `evaluateJavaScript`.
 enum OutboundMessage {
-    case setText(String)
+    /// Loads a document. `generation` comes back with every message about it.
+    case setText(String, generation: Int)
     case applyConfig(EditorConfiguration)
     case execute(command: BridgeCommand, arg: String?)
     /// Force the web content's CSS cursor to the default arrow (or restore it).
@@ -99,8 +126,8 @@ enum OutboundMessage {
 
     func javascript() -> String {
         switch self {
-        case let .setText(text):
-            return "window.bridge.setText(\(jsString(text)))"
+        case let .setText(text, generation):
+            return "window.bridge.setText(\(jsString(text)), \(generation))"
         case let .applyConfig(config):
             let json = (try? JSONEncoder().encode(config)) ?? Data()
             let raw = String(data: json, encoding: .utf8) ?? "{}"

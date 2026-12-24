@@ -37,7 +37,9 @@ declare global {
 }
 
 interface BridgeAPI {
-    setText: (text: string) => void;
+    /// `generation` numbers the document. It is echoed back with every message
+    /// so the host can discard ones about a document it has since replaced.
+    setText: (text: string, generation: number) => void;
     exec: (command: string, arg: string | null) => void;
     applyConfig: (config: EditorConfig) => void;
     setCursorSuppressed: (suppressed: boolean) => void;
@@ -52,13 +54,17 @@ export interface EditorConfig {
 
 function postToSwift(message: object) {
     try {
-        window.webkit?.messageHandlers.editor.postMessage(JSON.stringify(message));
+        window.webkit?.messageHandlers.editor.postMessage(
+            JSON.stringify({ ...message, generation })
+        );
     } catch (err) {
         console.error("[markdown-editor] failed to post message", err);
     }
 }
 
 let view: EditorView | null = null;
+// 0 until the host loads its first document.
+let generation = 0;
 
 function bootstrap() {
     const root = document.getElementById("editor-root");
@@ -114,8 +120,9 @@ function bootstrap() {
     });
 
     window.bridge = {
-        setText(text: string) {
+        setText(text: string, nextGeneration: number) {
             if (!view) return;
+            generation = nextGeneration;
             // A new state rather than a change to the current one, so the note
             // starts with its own undo history. Update listeners don't run for
             // setState: no textChanged goes out, so opening a note never

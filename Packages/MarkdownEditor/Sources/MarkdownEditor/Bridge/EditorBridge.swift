@@ -13,10 +13,15 @@ final class EditorBridge: NSObject, WKScriptMessageHandler {
     private var pendingOutbound: [OutboundMessage] = []
     private var isReady = false
 
+    /// Tells whether a document generation is still the open one. Messages
+    /// about any other document are dropped before they reach a closure.
+    var isCurrentGeneration: ((Int?) -> Bool)?
+
     /// Called when the JS side signals it's ready to receive messages.
     var onReady: (() -> Void)?
     /// Called whenever the document text changes inside the editor.
-    var onTextChanged: ((String) -> Void)?
+    /// The number is the document generation the edit was made in.
+    var onTextChanged: ((String, Int?) -> Void)?
     /// Called whenever the caret/selection moves and active styles change.
     var onSelectionChanged: ((Set<MarkdownStyle>) -> Void)?
     /// Surfaces console-style logs from the JS side for debugging.
@@ -75,15 +80,15 @@ final class EditorBridge: NSObject, WKScriptMessageHandler {
 
     // MARK: - WKScriptMessageHandler
 
-    nonisolated func userContentController(
+    /// Handled synchronously: WebKit calls this on the main actor already, and
+    /// deferring to a task only widened the window in which the host could
+    /// switch notes underneath an edit.
+    func userContentController(
         _: WKUserContentController,
         didReceive message: WKScriptMessage
     ) {
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            guard message.name == "editor" else { return }
-            handle(body: message.body)
-        }
+        guard message.name == "editor" else { return }
+        handle(body: message.body)
     }
 
     // MARK: - Internal
@@ -95,8 +100,12 @@ final class EditorBridge: NSObject, WKScriptMessageHandler {
             } else {
                 try JSONSerialization.data(withJSONObject: body)
             }
-            let inbound = try JSONDecoder().decode(InboundMessage.self, from: data)
-            switch inbound {
+            let inbound = try JSONDecoder().decode(InboundEnvelope.self, from: data)
+            let isCurrent = isCurrentGeneration?(inbound.generation) ?? true
+            if inbound.message.concernsDocument, !isCurrent {
+                return
+            }
+            switch inbound.message {
             case .ready:
                 isReady = true
                 let queued = pendingOutbound
@@ -108,7 +117,7 @@ final class EditorBridge: NSObject, WKScriptMessageHandler {
                 }
                 onReady?()
             case let .textChanged(text):
-                onTextChanged?(text)
+                onTextChanged?(text, inbound.generation)
             case let .selectionChanged(styles):
                 onSelectionChanged?(styles)
             case let .logging(level, message):

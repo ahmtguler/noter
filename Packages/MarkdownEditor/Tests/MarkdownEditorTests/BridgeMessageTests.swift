@@ -66,4 +66,41 @@ struct BridgeMessageTests {
         }
         #expect(text == "# Hello")
     }
+
+    // MARK: - Document generation
+
+    private func decodeEnvelope(_ json: String) throws -> InboundEnvelope {
+        try JSONDecoder().decode(InboundEnvelope.self, from: Data(json.utf8))
+    }
+
+    @Test
+    func decodesTheGenerationNextToTheMessage() throws {
+        let envelope = try decodeEnvelope(#"{"kind":"textChanged","text":"a","generation":7}"#)
+        #expect(envelope.generation == 7)
+        #expect(envelope.message.concernsDocument)
+    }
+
+    /// An edit must survive a missing or malformed number.
+    @Test(arguments: ["", #","generation":null"#, #","generation":"seven""#])
+    func toleratesAnUnusableGeneration(field: String) throws {
+        let envelope = try decodeEnvelope(#"{"kind":"textChanged","text":"a"\#(field)}"#)
+        #expect(envelope.generation == nil)
+        guard case .textChanged("a") = envelope.message else {
+            Issue.record("expected textChanged, got \(envelope.message)")
+            return
+        }
+    }
+
+    /// A clicked link carries its own URL, so it stays valid after a switch.
+    @Test
+    func openingALinkDoesNotDependOnTheDocument() throws {
+        let envelope = try decodeEnvelope(#"{"kind":"openURL","url":"https://a.com","generation":1}"#)
+        #expect(!envelope.message.concernsDocument)
+    }
+
+    @Test
+    func encodesTheGenerationWithTheText() {
+        let script = OutboundMessage.setText("say \"hi\"\r\n", generation: 3).javascript()
+        #expect(script == #"window.bridge.setText("say \"hi\"\r\n", 3)"#)
+    }
 }
