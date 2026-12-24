@@ -43,27 +43,57 @@ final class NoteStore: ObservableObject {
     /// permanently removed. 14 days.
     private let trashTTL: TimeInterval = 14 * 24 * 60 * 60
 
-    /// One-time migration: prior versions stored the trash folder as a
-    /// sibling of the notes subfolder. Move any files from there into the
-    /// new nested location so users don't lose recent trash on upgrade.
+    /// Prior versions stored the trash folder as a sibling of the notes
+    /// subfolder. Move notes from there into the nested location so users don't
+    /// lose recent trash on upgrade.
+    ///
+    /// That sibling sits in the user's own vault under a name they might have
+    /// picked themselves, so only markdown files are taken. Each is restamped
+    /// first: its mtime predates the move, and the purge that follows would
+    /// otherwise permanently delete anything not edited in the last 14 days.
     private func migrateLegacyTrashIfNeeded() {
         let legacy = folder.deletingLastPathComponent()
             .appendingPathComponent("Recently Deleted")
-        guard fileManager.fileExists(atPath: legacy.path),
-              legacy != trashFolder
-        else { return }
-        guard let items = try? fileManager.contentsOfDirectory(
-            at: legacy,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        ) else { return }
+        // The user can name the notes subfolder "Recently Deleted" too, and then
+        // this path is the live folder.
+        guard !isSameItem(legacy, folder) else { return }
+        let items = markdownFiles(in: legacy)
+        guard !items.isEmpty else { return }
         for item in items {
-            let dest = uniqueTrashURL(for: item.lastPathComponent)
-            try? fileManager.moveItem(at: item, to: dest)
+            do {
+                try fileManager.setAttributes([.modificationDate: Date()], ofItemAtPath: item.path)
+                try fileManager.moveItem(at: item, to: uniqueTrashURL(for: item.lastPathComponent))
+            } catch {
+                NSLog("[Noter] could not migrate \(item.lastPathComponent) from the old trash: \(error)")
+            }
         }
         if (try? fileManager.contentsOfDirectory(atPath: legacy.path).isEmpty) == true {
             try? fileManager.removeItem(at: legacy)
         }
+    }
+
+    /// Regular `.md` files directly inside `directory`; empty if it can't be read.
+    private func markdownFiles(in directory: URL) -> [URL] {
+        let contents = try? fileManager.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants]
+        )
+        return (contents ?? []).filter { url in
+            guard url.pathExtension.lowercased() == "md" else { return false }
+            return (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+        }
+    }
+
+    /// Whether two paths lead to the same item on disk, which differently-cased
+    /// paths do on a case-insensitive volume.
+    private func isSameItem(_ lhs: URL, _ rhs: URL) -> Bool {
+        guard let left = try? fileManager.attributesOfItem(atPath: lhs.path),
+              let right = try? fileManager.attributesOfItem(atPath: rhs.path),
+              let leftFile = left[.systemFileNumber] as? Int,
+              let leftVolume = left[.systemNumber] as? Int
+        else { return false }
+        return leftFile == right[.systemFileNumber] as? Int && leftVolume == right[.systemNumber] as? Int
     }
 
     func reload() throws {
@@ -152,14 +182,7 @@ final class NoteStore: ObservableObject {
     /// In-memory snapshot of the trash folder. Recomputed on demand —
     /// callers should refresh after restore/purge to redraw the list.
     func trashedNotes() -> [Note] {
-        guard fileManager.fileExists(atPath: trashFolder.path) else { return [] }
-        let contents = (try? fileManager.contentsOfDirectory(
-            at: trashFolder,
-            includingPropertiesForKeys: [.contentModificationDateKey],
-            options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants]
-        )) ?? []
-        return contents
-            .filter { $0.pathExtension.lowercased() == "md" }
+        markdownFiles(in: trashFolder)
             .compactMap { url in
                 guard let body = try? String(contentsOf: url, encoding: .utf8) else { return nil }
                 let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
@@ -167,6 +190,11 @@ final class NoteStore: ObservableObject {
                 return Note(url: url, body: body, modifiedAt: mtime, openedAt: nil)
             }
             .sorted { $0.modifiedAt > $1.modifiedAt }
+    }
+
+    /// How many notes are in the trash, without reading their bodies.
+    var trashedCount: Int {
+        markdownFiles(in: trashFolder).count
     }
 
     /// Move a trashed note back into the live folder and re-index it.
@@ -191,23 +219,16 @@ final class NoteStore: ObservableObject {
         }
     }
 
-    /// Removes any file in `trashFolder` whose mtime is older than `trashTTL`.
+    /// Removes notes in `trashFolder` whose mtime is older than `trashTTL`.
+    /// Anything that isn't a markdown file wasn't put there by Noter and stays.
     /// Called on init and from `reload()` so it runs at every panel show.
     func purgeExpiredTrash() {
-        guard fileManager.fileExists(atPath: trashFolder.path) else { return }
         let cutoff = Date().addingTimeInterval(-trashTTL)
-        guard let contents = try? fileManager.contentsOfDirectory(
-            at: trashFolder,
-            includingPropertiesForKeys: [.contentModificationDateKey],
-            options: [.skipsHiddenFiles]
-        ) else { return }
-        for item in contents {
+        for item in markdownFiles(in: trashFolder) {
             let mtime = (try? item.resourceValues(forKeys: [.contentModificationDateKey]))?
                 .contentModificationDate
-            guard let mtime else { continue }
-            if mtime < cutoff {
-                try? fileManager.removeItem(at: item)
-            }
+            guard let mtime, mtime < cutoff else { continue }
+            try? fileManager.removeItem(at: item)
         }
     }
 
