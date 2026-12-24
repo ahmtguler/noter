@@ -2,6 +2,7 @@
 // are active right now. The result is sent across the bridge as a string array.
 
 import { EditorState } from "@codemirror/state";
+import { parseBlockLine } from "./blockMarkers";
 
 const STYLE_NAMES = [
     "heading1",
@@ -33,23 +34,15 @@ export function detectActiveStyles(state: EditorState): StyleName[] {
 }
 
 function detectBlockStyles(line: string, out: Set<StyleName>) {
-    const headingMatch = line.match(/^(#{1,6})\s+/);
-    if (headingMatch) {
-        const level = headingMatch[1].length;
+    const { kind, level } = parseBlockLine(line);
+    if (kind === "heading") {
         if (level === 1) out.add("heading1");
         else if (level === 2) out.add("heading2");
         else if (level === 3) out.add("heading3");
-    }
-    if (/^[-*+]\s+\[[xX ]\]\s+/.test(line)) {
+    } else if (kind === "todo") {
         out.add("todoList");
-    } else if (/^[-*+]\s+/.test(line)) {
-        out.add("bulletList");
-    }
-    if (/^\d+\.\s+/.test(line)) {
-        out.add("numberedList");
-    }
-    if (/^>\s+/.test(line)) {
-        out.add("quote");
+    } else if (kind) {
+        out.add(kind);
     }
 }
 
