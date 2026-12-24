@@ -14,6 +14,8 @@ export function buildTheme(appearance: EditorAppearance, fontSize: number = 14):
     const secondary = isDark ? "rgba(245,245,247,0.55)" : "rgba(29,29,31,0.55)";
     const tertiary = isDark ? "rgba(245,245,247,0.35)" : "rgba(29,29,31,0.35)";
     const codeBg = isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)";
+    const quoteBar = isDark ? "rgba(255,255,255,0.22)" : "rgba(0,0,0,0.18)";
+    const monospace = "ui-monospace, SF Mono, Menlo, monospace";
     const accent = "#0a84ff";
     const selectionBg = isDark ? "rgba(10,132,255,0.35)" : "rgba(10,132,255,0.22)";
     const scrollThumb = isDark ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.18)";
@@ -56,6 +58,40 @@ export function buildTheme(appearance: EditorAppearance, fontSize: number = 14):
             // Brackets that turned out not to be syntax. The descendant
             // selector is there to outrank the highlighter's dimmed colour.
             ".cm-literal, .cm-literal span": { color: "inherit" },
+            ".cm-image-alt": { color: secondary, fontStyle: "italic" },
+            ".cm-link-target .cm-image-alt": { color: "inherit" },
+            ".cm-inline-code": {
+                backgroundColor: codeBg,
+                padding: "1px 4px",
+                borderRadius: "4px",
+                // Keeps the pill's ends round where the text wraps.
+                WebkitBoxDecorationBreak: "clone",
+            },
+            // One block out of separate lines: the background is continuous
+            // because lines have no gap between them.
+            ".cm-code-line": {
+                backgroundColor: codeBg,
+                fontFamily: monospace,
+                padding: "0 12px",
+            },
+            ".cm-code-first": { borderTopLeftRadius: "6px", borderTopRightRadius: "6px" },
+            ".cm-code-last": { borderBottomLeftRadius: "6px", borderBottomRightRadius: "6px" },
+            // The fences themselves are hidden, which leaves their lines as
+            // padding. Smaller text keeps that padding and the language quiet.
+            ".cm-code-fence": { fontSize: "0.75em" },
+            // One bar per level of nesting, drawn as a background because a
+            // line has only one border.
+            ".cm-quote-line": {
+                paddingLeft: "calc(var(--cm-quote-depth) * 14px)",
+                backgroundImage: `repeating-linear-gradient(to right, ${quoteBar} 0 3px, transparent 3px 14px)`,
+                backgroundSize: "calc(var(--cm-quote-depth) * 14px) 100%",
+                backgroundRepeat: "no-repeat",
+            },
+            ".cm-quote-line.cm-code-line": {
+                paddingLeft: "calc(var(--cm-quote-depth) * 14px + 12px)",
+            },
+            ".cm-task-done": { textDecoration: "line-through", opacity: "0.5" },
+            ".cm-placeholder": { color: tertiary },
             ".cm-html-underline": { textDecoration: "underline" },
             ".cm-bullet-widget": { color: accent, fontWeight: "700", marginRight: "0px" },
             ".cm-numbered-marker": { color: accent, fontWeight: "600" },
@@ -111,13 +147,11 @@ export function buildTheme(appearance: EditorAppearance, fontSize: number = 14):
         // No entry for tags.link: the parser gives it to anything in brackets,
         // `[TODO]` included. Real links are styled by `.cm-link-target`.
         { tag: tags.url, color: accent, textDecoration: "none" },
-        {
-            tag: tags.monospace,
-            fontFamily: "ui-monospace, SF Mono, Menlo, monospace",
-            backgroundColor: codeBg,
-            padding: "1px 4px",
-            borderRadius: "4px",
-        },
+        // Only the font: this tag also covers the text of code blocks, which
+        // have a background of their own.
+        { tag: tags.monospace, fontFamily: monospace },
+        // The language after an opening fence, and reference link labels.
+        { tag: tags.labelName, color: secondary },
         // Markers (HeaderMark, EmphasisMark, etc.) get tertiary so they're
         // visible-but-quiet on the active line. They're hidden everywhere
         // else by livePreviewPlugin.

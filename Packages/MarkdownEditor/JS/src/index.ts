@@ -9,6 +9,7 @@ import {
     rectangularSelection,
     crosshairCursor,
     highlightActiveLine,
+    placeholder,
 } from "@codemirror/view";
 import { indentOnInput, bracketMatching } from "@codemirror/language";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
@@ -100,6 +101,7 @@ function bootstrap() {
             highlightActiveLine(),
             indentOnInput(),
             bracketMatching(),
+            placeholder("Start writing…"),
             markdown({ base: markdownLanguage, codeLanguages: [], addKeymap: true }),
             // No defaultHighlightStyle — its heading underline doesn't fit
             // the live-preview look. The custom theme handles all colour /

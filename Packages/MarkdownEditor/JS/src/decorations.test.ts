@@ -54,7 +54,11 @@ describe("inline syntax", () => {
     it.each([
         ["a **b** *c* ~~d~~ `e`", "a b c d e"],
         ["# Title", "Title"],
+        ["# Title #", "Title "],
         ["#", "#"],
+        ["> quote", "quote"],
+        ["> # Title", "Title"],
+        ["> > nested", "nested"],
         ["- item", "• item"],
         ["- [ ] open", "☐open"],
         ["- [x] done", "☑done"],
@@ -66,6 +70,69 @@ describe("inline syntax", () => {
     it("leaves code as it was typed", () => {
         expect(rendered("```\n- [ ] x\n<u>y</u>\n```")).toBe("\n- [ ] x\n<u>y</u>\n");
         expect(rendered("`<u>y</u>`")).toBe("<u>y</u>");
+    });
+
+    it("puts the code pill on the text between the backticks", () => {
+        expect(marked("a `b` ``c`d``", "cm-inline-code")).toEqual(["b", "c`d"]);
+        expect(marked("```\ncode\n```", "cm-inline-code")).toEqual([]);
+    });
+
+    it("strikes the text of a completed task only", () => {
+        expect(marked("- [x] done\n- [ ] open", "cm-task-done")).toEqual(["done"]);
+        expect(marked("- [x] ", "cm-task-done")).toEqual([]);
+    });
+});
+
+describe("blocks", () => {
+    /// The classes of each line, with the nesting depth of quotes appended.
+    function lines(doc: string, ranges = [{ from: 0, to: doc.length }]): string[] {
+        const state = parse(doc);
+        const styles: string[] = Array(state.doc.lines).fill("");
+        computeDecorations(state, ranges).between(0, doc.length, (from, _to, value) => {
+            const { class: className, attributes } = value.spec;
+            if (!/^cm-(quote|code)-line/.test(className ?? "")) return;
+            const depth = attributes?.style.match(/\d+/)?.[0] ?? "";
+            styles[state.doc.lineAt(from).number - 1] = className.replaceAll("cm-", "") + depth;
+        });
+        return styles;
+    }
+
+    it("draws a bar along every line of a quote", () => {
+        expect(lines("a\n\n> b\nlazy\n> > c\n\nd")).toEqual([
+            "",
+            "",
+            "quote-line1",
+            "quote-line1",
+            "quote-line2",
+            "",
+            "",
+        ]);
+    });
+
+    it("gives a fenced block one background from fence to fence", () => {
+        expect(lines("a\n```js\nb\n\n```\nc")).toEqual([
+            "",
+            "code-line code-first code-fence",
+            "code-line",
+            "code-line",
+            "code-line code-last code-fence",
+            "",
+        ]);
+        expect(rendered("```js\nb\n```")).toBe("js\nb\n");
+    });
+
+    it("shows the fence until the block is closed", () => {
+        expect(rendered("```\nb")).toBe("```\nb");
+        expect(lines("```")).toEqual(["code-line code-first code-last"]);
+    });
+
+    it("styles a quoted code block as both", () => {
+        expect(lines("> ```\n> a\n> ```")[1]).toBe("quote-line code-line1");
+    });
+
+    it("styles only the lines in range, without inventing block ends", () => {
+        const doc = "```\na\nb\nc\n```";
+        expect(lines(doc, [{ from: 6, to: 7 }])).toEqual(["", "", "code-line", "", ""]);
     });
 });
 
