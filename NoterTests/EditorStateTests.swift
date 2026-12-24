@@ -294,4 +294,157 @@ struct EditorStateTests {
             #expect(editor.body == "# Stable")
         }
     }
+
+    /// The switcher hands over the copy it listed, which predates the flush
+    /// that opening performs. Adopting it put the old text back in the editor.
+    @Test
+    func reopeningTheOpenNoteKeepsThePendingEdit() throws {
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
+            let editor = EditorState(store: store)
+            let listed = try store.createNote(initialBody: "# Same")
+            editor.open(listed)
+
+            editor.body = "# Same but renamed\n\nmore"
+            editor.open(listed)
+
+            #expect(editor.body == "# Same but renamed\n\nmore")
+            #expect(editor.currentNote?.url.lastPathComponent == "Same but renamed.md")
+            #expect(store.notes.count == 1)
+        }
+    }
+
+    /// Only the file name used to refresh the open note, so a title edit that
+    /// doesn't change the name left the title bar showing the old one.
+    @Test
+    func theOpenNoteFollowsATitleEditThatKeepsTheFileName() throws {
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
+            let editor = EditorState(store: store)
+            try editor.open(store.createNote(initialBody: "# Ready"))
+
+            editor.body = "# Ready?"
+            editor.flush()
+
+            #expect(editor.currentNote?.title == "Ready?")
+        }
+    }
+
+    // MARK: - Conflicts
+
+    @Test
+    func anExternalEditDuringAPendingOneIsKept() throws {
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
+            let editor = EditorState(store: store)
+            let note = try store.createNote(initialBody: "# Shared")
+            editor.open(note)
+
+            editor.body = "# Shared\n\nours"
+            try write("# Shared\n\nexternal", to: note.url)
+            editor.flush()
+
+            #expect(try read(note.url) == "# Shared\n\nours")
+            #expect(try read(folder.appendingPathComponent("Shared (conflict).md")) == "# Shared\n\nexternal")
+            #expect(editor.body == "# Shared\n\nours")
+
+            // The conflict is settled; carrying on must not produce another.
+            editor.body += " and more"
+            editor.flush()
+            #expect(store.notes.count == 2)
+        }
+    }
+
+    /// A reload replaces the store's copy with the external version, so only
+    /// the editor still knows what its pending edit was based on.
+    @Test
+    func aReloadDoesNotHideTheConflictOrDropThePendingEdit() throws {
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
+            let editor = EditorState(store: store)
+            let note = try store.createNote(initialBody: "# Shared")
+            editor.open(note)
+
+            editor.body = "# Shared\n\nours"
+            try write("# Shared\n\nexternal", to: note.url)
+            try store.reload()
+            editor.resyncWithStore()
+            #expect(editor.body == "# Shared\n\nours")
+
+            editor.flush()
+
+            #expect(try fileNames(in: folder) == ["Shared (conflict).md", "Shared.md"])
+        }
+    }
+
+    // MARK: - Failed saves
+
+    @Test
+    func aFailedSaveIsReportedAndRetried() throws {
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
+            let editor = EditorState(store: store)
+            let note = try store.createNote(initialBody: "# Note")
+            editor.open(note)
+            #expect(editor.saveError == nil)
+
+            editor.body = "# Note\n\nmore"
+            try withoutWriteAccess(to: folder) {
+                editor.flush()
+                #expect(editor.saveError?.isEmpty == false)
+                #expect(editor.hasUnsavedChanges)
+            }
+            #expect(try read(note.url) == "# Note")
+
+            editor.flush()
+
+            #expect(editor.saveError == nil)
+            #expect(!editor.hasUnsavedChanges)
+            #expect(try read(note.url) == "# Note\n\nmore")
+        }
+    }
+
+    @Test
+    func aDraftThatCannotBeSavedIsKept() throws {
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
+            let editor = EditorState(store: store)
+
+            editor.body = "# Draft"
+            try withoutWriteAccess(to: folder) {
+                editor.flush()
+                #expect(editor.saveError != nil)
+                #expect(store.notes.isEmpty)
+            }
+            editor.flush()
+
+            #expect(editor.saveError == nil)
+            #expect(store.notes.map(\.title) == ["Draft"])
+        }
+    }
+
+    /// Leaving the note would replace the only copy of the text.
+    @Test
+    func anUnsavedNoteIsNotLeftBehind() throws {
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
+            let editor = EditorState(store: store)
+            let note = try store.createNote(initialBody: "# Note")
+            let other = try store.createNote(initialBody: "# Other")
+            editor.open(note)
+
+            editor.body = "# Note\n\nunsaved"
+            try withoutWriteAccess(to: folder) {
+                editor.open(other)
+                #expect(editor.body == "# Note\n\nunsaved")
+                editor.startBlankDraft()
+                #expect(editor.body == "# Note\n\nunsaved")
+                #expect(editor.currentNote?.url == note.url)
+            }
+
+            editor.open(other)
+            #expect(editor.currentNote?.url == other.url)
+            #expect(try read(note.url) == "# Note\n\nunsaved")
+        }
+    }
 }

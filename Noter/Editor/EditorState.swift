@@ -4,8 +4,8 @@ import Foundation
 /// Drives the editor view: holds the body being edited, the URL it belongs to,
 /// and debounces saves so disk writes are coalesced ~500ms after the last edit.
 ///
-/// Saving is keyed on the URL captured at the time the body changed — if the
-/// user switches notes mid-save, the in-flight write still goes to the right file.
+/// `body` always belongs to `currentNote`: switching notes saves it first, and
+/// doesn't happen if that save fails.
 ///
 /// Supports a "draft" mode (currentNote is nil) where the editor shows a blank
 /// canvas without writing anything to disk. The first non-empty save promotes
@@ -14,25 +14,47 @@ import Foundation
 final class EditorState: ObservableObject {
     @Published var body: String = ""
     @Published private(set) var currentNote: Note?
+    /// Why the current text isn't on disk, short enough for the title bar.
+    /// Nil once a later save gets through.
+    @Published private(set) var saveError: String?
 
     private let store: NoteStore
     private var cancellables = Set<AnyCancellable>()
-    private var lastPersistedSnapshot: Snapshot?
+    /// What Noter last loaded from or saved to the open note's file; nil for a draft.
+    private var persistedBody: String?
 
     init(store: NoteStore) {
         self.store = store
         observeChanges()
     }
 
+    /// Whether the text in the editor has yet to reach the disk.
+    var hasUnsavedChanges: Bool {
+        guard currentNote != nil else { return !body.isEmpty }
+        return persistedBody != body
+    }
+
+    /// Saves the current note and switches to `note`. Stays put if the save
+    /// fails: the editor holds the only copy of that text.
     func open(_ note: Note) {
-        flush()
+        let isAlreadyOpen = currentNote?.url == note.url
+        guard flush() else { return }
+        if isAlreadyOpen {
+            // `note` is the caller's copy from before the flush, which may have
+            // just saved newer text or renamed the file.
+            if let current = currentNote {
+                store.markOpened(current.url)
+            }
+            return
+        }
         adopt(note)
     }
 
     /// Switch to a blank in-memory draft. Nothing is written to disk until the
-    /// user types something and the autosave debounce fires.
+    /// user types something and the autosave debounce fires. Like `open`, does
+    /// nothing if the current note can't be saved.
     func startBlankDraft() {
-        flush()
+        guard flush() else { return }
         adopt(nil)
     }
 
@@ -66,7 +88,11 @@ final class EditorState: ObservableObject {
     /// disk by this point and anything that still differs came from outside
     /// Noter — Obsidian, or a sync client. That version wins, otherwise the
     /// next autosave would overwrite it with Noter's stale in-memory copy.
+    ///
+    /// Unless that flush failed. The editor then still holds text that exists
+    /// nowhere else, so it stays, and the next save sorts out the conflict.
     func resyncWithStore() {
+        guard !hasUnsavedChanges else { return }
         guard let current = currentNote else { return }
         guard let fresh = store.notes.first(where: { $0.url == current.url }) else {
             // The open note was deleted or moved outside Noter.
@@ -87,61 +113,84 @@ final class EditorState: ObservableObject {
     private func adopt(_ note: Note?) {
         currentNote = note
         body = note?.body ?? ""
-        lastPersistedSnapshot = note.map { Snapshot(url: $0.url, body: $0.body) }
+        persistedBody = note?.body
+        clearSaveError()
         if let note {
             store.markOpened(note.url)
         }
     }
 
     /// Persist any pending edits synchronously. Call when switching notes,
-    /// hiding the panel, or terminating the app.
-    func flush() {
-        persistIfNeeded(body: body)
+    /// hiding the panel, or terminating the app. Returns false if they could
+    /// not be saved, in which case they stay pending and `saveError` says why.
+    @discardableResult
+    func flush() -> Bool {
+        do {
+            try persistPendingEdits()
+            return true
+        } catch {
+            return false
+        }
     }
 
     private func observeChanges() {
         $body
             .dropFirst()
             .debounce(for: .milliseconds(500), scheduler: DispatchQueue.main)
-            .sink { [weak self] body in
-                self?.persistIfNeeded(body: body)
+            .sink { [weak self] _ in
+                self?.flush()
             }
             .store(in: &cancellables)
     }
 
-    private func persistIfNeeded(body: String) {
-        if let note = currentNote {
-            persist(body: body, at: note.url)
-        } else if !body.isEmpty {
-            promoteDraftToNote(body: body)
-        }
-    }
-
-    private func persist(body: String, at url: URL) {
-        guard lastPersistedSnapshot != Snapshot(url: url, body: body) else { return }
-        do {
-            let newURL = try store.save(body, at: url)
-            lastPersistedSnapshot = Snapshot(url: newURL, body: body)
-            if newURL != url, let updated = store.notes.first(where: { $0.url == newURL }) {
-                currentNote = updated
+    private func persistPendingEdits() throws {
+        if hasUnsavedChanges {
+            do {
+                try persist(body)
+            } catch {
+                NSLog("[Noter] autosave failed: \(error)")
+                saveError = Self.message(for: error)
+                throw error
             }
-        } catch {
-            NSLog("[Noter] autosave failed: \(error)")
+        }
+        clearSaveError()
+    }
+
+    /// Writes `body` to the open note, or to a new one when there is only a
+    /// draft. Throws with nothing recorded as persisted, so the next flush
+    /// tries again.
+    private func persist(_ body: String) throws {
+        guard let note = currentNote else {
+            let created = try store.createNote(initialBody: body)
+            currentNote = created
+            persistedBody = body
+            return
+        }
+        let url = try store.save(body, at: note.url, replacing: persistedBody)
+        persistedBody = body
+        // Also when the URL is unchanged: the title shown for the note comes
+        // from its body, and not every title edit changes the file name.
+        currentNote = store.notes.first { $0.url == url }
+    }
+
+    /// Assigning a `@Published` property redraws its observers even when the
+    /// value is the same, and this runs on every autosave.
+    private func clearSaveError() {
+        if saveError != nil {
+            saveError = nil
         }
     }
 
-    private func promoteDraftToNote(body: String) {
-        do {
-            let note = try store.createNote(initialBody: body)
-            currentNote = note
-            lastPersistedSnapshot = Snapshot(url: note.url, body: body)
-        } catch {
-            NSLog("[Noter] could not promote draft: \(error)")
+    private static func message(for error: Error) -> String {
+        switch (error as? CocoaError)?.code {
+        case .fileWriteOutOfSpace:
+            "Not saved: the disk is full"
+        case .fileWriteNoPermission, .fileReadNoPermission, .fileWriteVolumeReadOnly:
+            "Not saved: no permission to write to the notes folder"
+        case .fileNoSuchFile, .fileReadNoSuchFile:
+            "Not saved: the notes folder is missing"
+        default:
+            "Not saved: the note could not be written"
         }
-    }
-
-    private struct Snapshot: Equatable {
-        let url: URL
-        let body: String
     }
 }

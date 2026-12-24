@@ -41,3 +41,14 @@ func fileNames(in folder: URL) throws -> [String] {
         .filter { !$0.hasPrefix(".") && $0 != "Recently Deleted" }
         .sorted()
 }
+
+/// Runs `work` while nothing in `folder` can be created or replaced, which is
+/// how a vault on a locked or read-only volume behaves.
+@MainActor
+func withoutWriteAccess(to folder: URL, _ work: () throws -> Void) throws {
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+    defer {
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+    }
+    try work()
+}
