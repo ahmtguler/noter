@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { decodeLinkDestination, encodeLinkDestination } from "./linkDestination";
+import {
+    decodeLinkDestination,
+    encodeLinkDestination,
+    findLinkAround,
+    parseLink,
+} from "./linkDestination";
 
 describe("encodeLinkDestination", () => {
     it("leaves an ordinary URL untouched", () => {
@@ -64,5 +69,43 @@ describe("round trip", () => {
         "mailto:someone@example.com",
     ])("survives encode then decode: %s", (url) => {
         expect(decodeLinkDestination(encodeLinkDestination(url))).toBe(url);
+    });
+});
+
+describe("parseLink", () => {
+    it.each([
+        ["[x](https://e.org)", "x", "https://e.org", ""],
+        ["[x](<https://e.org/a_(b)>)", "x", "<https://e.org/a_(b)>", ""],
+        ["[x](<a \\> b>)", "x", "<a \\> b>", ""],
+        ["[x](https://e.org/a_(b))", "x", "https://e.org/a_(b)", ""],
+        ["[a [b] c](u)", "a [b] c", "u", ""],
+        ["[a \\] c](u)", "a \\] c", "u", ""],
+        ["[![alt](img)](u)", "![alt](img)", "u", ""],
+        ['[x](u "a (title)")', "x", "u", '"a (title)"'],
+        ["[x]()", "x", "", ""],
+    ])("parses %s", (text, label, destination, title) => {
+        expect(parseLink(text)).toEqual({ label, destination, title, end: text.length });
+    });
+
+    it.each(["x", "[x]", "[x] (u)", "[x](u", "[x(u)", "[x](a b)", "[x](u) tail", "[a](b) [c](d)"])(
+        "rejects %s",
+        (text) => {
+            expect(parseLink(text)).toBeNull();
+        }
+    );
+});
+
+describe("findLinkAround", () => {
+    const text = "a [b [c](d) e [f](g)";
+
+    it("finds the link enclosing a range", () => {
+        expect(findLinkAround(text, 6, 7)).toMatchObject({ start: 5, end: 11, label: "c" });
+        expect(findLinkAround(text, 15, 15)).toMatchObject({ start: 14, label: "f" });
+    });
+
+    it("finds nothing outside a link, or when the range sticks out", () => {
+        expect(findLinkAround(text, 0, 1)).toBeNull();
+        expect(findLinkAround(text, 6, 13)).toBeNull();
+        expect(findLinkAround(text, 12, 13)).toBeNull();
     });
 });
