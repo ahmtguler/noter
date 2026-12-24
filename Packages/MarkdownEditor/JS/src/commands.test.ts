@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { toggleTaskCheckbox } from "./commands";
 import { after, testView } from "./testView";
 
 describe("links", () => {
@@ -168,6 +169,27 @@ describe("numbering", () => {
 
     it("turns off a sequence", () => {
         expect(after("|1. a\n2. b\n10. c|", "numberedList")).toBe("|a\nb\nc|");
+    });
+});
+
+describe("ticking to-dos", () => {
+    function toggled(marked: string): string | false {
+        const test = testView(marked);
+        return toggleTaskCheckbox(test.view) && test.marked();
+    }
+
+    it("toggles the task on the caret's line", () => {
+        expect(toggled("  - [ ] ta|sk")).toBe("  - [x] ta|sk");
+        expect(toggled("* [X] ta|sk")).toBe("* [ ] ta|sk");
+    });
+
+    it("ticks a mixed selection, then unticks it", () => {
+        expect(toggled("|- [x] a\nplain\n- [ ] b|")).toBe("|- [x] a\nplain\n- [x] b|");
+        expect(toggled("|- [x] a\nplain\n- [x] b|")).toBe("|- [ ] a\nplain\n- [ ] b|");
+    });
+
+    it("reports nothing to do without a task", () => {
+        expect(toggled("- ite|m")).toBe(false);
     });
 });
 

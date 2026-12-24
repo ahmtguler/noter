@@ -16,6 +16,7 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 
 import { applyCommand } from "./commands";
 import { detectActiveStyles } from "./detectStyles";
+import { formattingKeymap } from "./formattingKeymap";
 import { todoBracketAutoComplete } from "./inputHandlers";
 import { livePreviewPlugin, taskCheckboxClickHandler } from "./livePreview";
 import { makeLinkInteractions } from "./linkInteractions";
@@ -105,6 +106,7 @@ function bootstrap() {
             taskCheckboxClickHandler,
             makeLinkInteractions(postToSwift),
             todoBracketAutoComplete,
+            formattingKeymap(postToSwift),
             keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
             wrapCompartment.of(EditorView.lineWrapping),
             themeCompartment.of(buildTheme(initialAppearance, initialFontSize)),

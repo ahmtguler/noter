@@ -332,6 +332,23 @@ function selectedLines(view: EditorView): Line[] {
     return lines;
 }
 
+/// Ticks every to-do on the selected lines, or unticks them when all are done.
+/// Returns false when there is none, so the key can fall through.
+export function toggleTaskCheckbox(view: EditorView): boolean {
+    const tasks = selectedLines(view)
+        .map((line) => ({ line, block: parseBlockLine(line.text) }))
+        .filter(({ block }) => block.kind === "todo");
+    if (tasks.length === 0) return false;
+    const insert = tasks.every(({ block }) => block.checked) ? " " : "x";
+    view.dispatch({
+        changes: tasks.map(({ line, block }) => {
+            const from = line.from + block.indent.length + block.marker.indexOf("[") + 1;
+            return { from, to: from + 1, insert };
+        }),
+    });
+    return true;
+}
+
 // MARK: - Code block
 
 function applyCodeBlock(view: EditorView) {
