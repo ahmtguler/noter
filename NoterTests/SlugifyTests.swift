@@ -45,4 +45,69 @@ struct SlugifyTests {
     func titleEmptyForBlankBody() {
         #expect(Slugify.title(from: "").isEmpty)
     }
+
+    // MARK: - Frontmatter
+
+    @Test
+    func titleSkipsFrontmatter() {
+        let body = "---\ntags: [work]\ncreated: 2026-01-01\n---\n\n# Real title\n\ntext"
+        #expect(Slugify.title(from: body) == "Real title")
+        #expect(Slugify.filename(from: body) == "Real title")
+    }
+
+    @Test
+    func titleSkipsFrontmatterWithWindowsLineEndings() {
+        #expect(Slugify.title(from: "---\r\ntags: x\r\n---\r\n# Real\r\n") == "Real")
+    }
+
+    @Test
+    func unterminatedFrontmatterIsOrdinaryText() {
+        #expect(Slugify.title(from: "---\ntags: x\n\n# Heading") == "---")
+    }
+
+    @Test
+    func frontmatterOnlyCountsOnTheVeryFirstLine() {
+        #expect(Slugify.title(from: "Intro\n---\na: b\n---\nRest") == "Intro")
+        #expect(Slugify.title(from: "\n---\na: b\n---\nRest") == "---")
+    }
+
+    @Test
+    func duplicateMarksTheTitleBelowFrontmatter() {
+        let body = "---\ntags: x\n---\n# Plan\n\ntext\n"
+        #expect(Slugify.bodyMarkedAsDuplicate(body) == "---\ntags: x\n---\n# Plan (copy)\n\ntext\n")
+    }
+
+    @Test
+    func duplicateOfFrontmatterAloneKeepsTheBlockIntact() {
+        #expect(Slugify.bodyMarkedAsDuplicate("---\ntags: x\n---") == "---\ntags: x\n---\n(copy)")
+    }
+
+    @Test
+    func duplicateKeepsNumberingAndBlankBodies() {
+        #expect(Slugify.bodyMarkedAsDuplicate("\n# A (copy)\nb") == "\n# A (copy 2)\nb")
+        #expect(Slugify.bodyMarkedAsDuplicate("# A (copy 2)") == "# A (copy 3)")
+        #expect(Slugify.bodyMarkedAsDuplicate("  \n ") == "(copy)")
+    }
+
+    // MARK: - Names the file system accepts
+
+    @Test(arguments: [
+        (".env notes", "env notes"),
+        ("# ...and more", "and more"),
+        (". . spaced", "spaced"),
+        ("/.hidden", "hidden"),
+        ("...", "Untitled"),
+    ])
+    func leadingDotsCannotHideTheFile(body: String, expected: String) {
+        #expect(Slugify.filename(from: body) == expected)
+    }
+
+    @Test
+    func capsByBytesWithoutSplittingAGrapheme() {
+        let family = "👨‍👩‍👧‍👦"
+        let slug = Slugify.filename(from: String(repeating: family, count: 80))
+        #expect((slug + " 99.md").utf8.count <= 255)
+        #expect(!slug.isEmpty)
+        #expect(slug.allSatisfy { String($0) == family })
+    }
 }
