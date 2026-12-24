@@ -194,6 +194,7 @@ struct EditorWebView: NSViewRepresentable {
             let hostText = textBinding.wrappedValue
             switch session.receive(text, generation: generation, hostText: hostText) {
             case .adopt:
+                linkState.close()
                 textBinding.wrappedValue = text
             case .superseded:
                 pushTextIfNeeded(hostText)
@@ -227,6 +228,11 @@ struct EditorWebView: NSViewRepresentable {
         private func pushTextIfNeeded(_ text: String, force: Bool = false) {
             guard let message = session.load(text, force: force) else { return }
             bridge.send(message)
+            // Deferred because this runs inside a SwiftUI view update, where
+            // publishing a change isn't allowed.
+            if linkState.active != nil {
+                Task { linkState.close() }
+            }
         }
     }
 }

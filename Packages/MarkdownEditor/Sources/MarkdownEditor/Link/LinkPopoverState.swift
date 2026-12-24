@@ -25,6 +25,8 @@ final class LinkPopoverState: ObservableObject {
         let rect: ViewportRect
     }
 
+    /// The range is only valid for the text it was measured in, so the
+    /// coordinator closes the popover as soon as that text changes.
     @Published var active: Active?
 
     /// Dispatched by the overlay's edit form on Confirm. Coordinator wires
@@ -56,6 +58,8 @@ final class LinkPopoverState: ObservableObject {
     }
 
     func close() {
+        // Called on every edit; don't publish when there is nothing to close.
+        guard active != nil else { return }
         active = nil
     }
 }

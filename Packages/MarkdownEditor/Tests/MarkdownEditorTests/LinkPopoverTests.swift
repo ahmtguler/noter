@@ -1,0 +1,36 @@
+@testable import MarkdownEditor
+import SwiftUI
+import Testing
+
+@MainActor
+struct LinkPopoverTests {
+    /// Regression: the popover stayed open across a note switch with the old
+    /// note's offsets, so confirming it rewrote an arbitrary range of the new
+    /// one.
+    @Test
+    func loadingAnotherNoteClosesThePopover() async {
+        let linkState = LinkPopoverState()
+        let coordinator = EditorWebView.Coordinator(
+            text: .constant("[a](https://a.com)"),
+            configuration: .default,
+            onCommandsReady: nil,
+            onOpenURL: nil,
+            linkState: linkState
+        )
+        coordinator.update(text: "[a](https://a.com)", configuration: .default)
+        linkState.presentInspect(LinkInspectPayload(
+            url: "https://a.com",
+            from: 0,
+            to: 18,
+            rect: ViewportRect(x: 0, y: 0, width: 10, height: 10)
+        ))
+
+        coordinator.update(text: "[a](https://a.com)", configuration: .default)
+        await Task.yield()
+        #expect(linkState.active != nil)
+
+        coordinator.update(text: "another note", configuration: .default)
+        await Task.yield()
+        #expect(linkState.active == nil)
+    }
+}
