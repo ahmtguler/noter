@@ -9,12 +9,17 @@ final class AppViewModel: ObservableObject {
     @Published var store: NoteStore
     @Published var editor: EditorState
 
-    private var defaults: UserDefaults
+    private let defaults: UserDefaults
+    private let resolveFolder: (UserDefaults) throws -> URL
 
-    init(defaults: UserDefaults = .standard) throws {
+    /// `resolveFolder` is replaceable so tests can stay out of the user's vault.
+    init(
+        defaults: UserDefaults = .standard,
+        resolveFolder: @escaping (UserDefaults) throws -> URL = { try Vault.notesFolder(defaults: $0) }
+    ) throws {
         self.defaults = defaults
-        let folder = try Vault.notesFolder(defaults: defaults)
-        let store = try NoteStore(folder: folder)
+        self.resolveFolder = resolveFolder
+        let store = try NoteStore(folder: resolveFolder(defaults), defaults: defaults)
         self.store = store
         editor = EditorState(store: store)
     }
@@ -44,13 +49,20 @@ final class AppViewModel: ObservableObject {
 
     /// Re-resolves the vault folder and rebuilds store + editor. Called after the
     /// user picks a new vault path or changes the subfolder in Preferences.
+    ///
+    /// Text the old vault wouldn't take becomes a new note in the new one. A
+    /// folder that stopped accepting writes is a likely reason to switch.
     func reloadVault() {
-        editor.flush()
+        let unsaved = editor.flush() ? nil : editor.body
         do {
-            let folder = try Vault.notesFolder(defaults: defaults)
-            let newStore = try NoteStore(folder: folder)
+            let newStore = try NoteStore(folder: resolveFolder(defaults), defaults: defaults)
+            let newEditor = EditorState(store: newStore)
+            if let unsaved {
+                newEditor.body = unsaved
+                newEditor.flush()
+            }
             store = newStore
-            editor = EditorState(store: newStore)
+            editor = newEditor
         } catch {
             NSLog("[Noter] failed to reload vault: \(error)")
         }
