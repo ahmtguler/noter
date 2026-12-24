@@ -1,49 +1,17 @@
 import Foundation
 
-/// Turns whatever sits between a Markdown link's parentheses into a URL that
-/// `NSWorkspace` can open.
+/// Turns a link clicked in the editor into a URL that `NSWorkspace` can open.
 ///
-/// People write links the way they say them (`google.com`, `localhost:3000`,
-/// `me@example.com`), and `NSWorkspace.open` rejects anything without a scheme.
+/// The package has already settled the scheme (see its `LinkPolicy`); what's
+/// left is that people write spaces and unicode that a URL can't hold.
 enum LinkResolver {
-    /// Schemes with no `//` whose remainder can be all digits, which would
-    /// otherwise read as `host:port`.
-    private static let numericSchemes: Set = ["tel", "sms", "facetime", "facetime-audio"]
-
     static func url(for destination: String) -> URL? {
-        let trimmed = destination.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        guard let url = URL(string: encodingInvalidCharacters(in: withScheme(trimmed))) else { return nil }
+        guard let url = URL(string: encodingInvalidCharacters(in: destination)) else { return nil }
         let isWeb = ["http", "https"].contains(url.scheme?.lowercased())
         if isWeb, url.host()?.isEmpty ?? true {
             return nil
         }
         return url
-    }
-
-    private static func withScheme(_ link: String) -> String {
-        if hasScheme(link) {
-            return link
-        }
-        if link.hasPrefix("//") {
-            return "https:" + link
-        }
-        if link.wholeMatch(of: /[^\s\/@:?#]+@[^\s\/@:?#]+\.[^\s\/@:?#]+/) != nil {
-            return "mailto:" + link
-        }
-        // Dev servers on this machine rarely have a certificate.
-        let isLocal = link.prefixMatch(of: /(?i:localhost|127\.0\.0\.1)(?:[:\/?#]|$)/) != nil
-        return (isLocal ? "http://" : "https://") + link
-    }
-
-    /// `localhost:3000` and `mailto:a@b.c` have the same shape, so a colon only
-    /// marks a scheme when what follows isn't a port number.
-    private static func hasScheme(_ link: String) -> Bool {
-        guard let match = link.prefixMatch(of: /([A-Za-z][A-Za-z0-9+.\-]*):/) else { return false }
-        if numericSchemes.contains(match.1.lowercased()) {
-            return true
-        }
-        return link[match.range.upperBound...].prefixMatch(of: /\d{1,5}(?:[\/?#]|$)/) == nil
     }
 
     /// Escapes what a URL can't hold while leaving existing escapes alone.
