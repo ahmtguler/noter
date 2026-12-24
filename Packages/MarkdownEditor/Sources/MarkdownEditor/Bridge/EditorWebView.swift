@@ -85,7 +85,7 @@ struct EditorWebView: NSViewRepresentable {
         private let commands = MarkdownCommands()
         private let linkState: LinkPopoverState
         private var lastSentConfig: EditorConfiguration?
-        private var lastSentText: String?
+        private var session = DocumentSession()
         private var didNotifyReady = false
         private var textBinding: Binding<String>
         private var configuration: EditorConfiguration
@@ -115,7 +115,12 @@ struct EditorWebView: NSViewRepresentable {
                 bridge?.send(.execute(command: .linkRemove, arg: arg))
             }
             bridge.onReady = { [weak self] in self?.handleReady() }
-            bridge.onTextChanged = { [weak self] text in self?.handleTextChanged(text) }
+            bridge.isCurrentGeneration = { [weak self] generation in
+                self?.session.isCurrent(generation) ?? false
+            }
+            bridge.onTextChanged = { [weak self] text, generation in
+                self?.handleTextChanged(text, generation: generation)
+            }
             bridge.onSelectionChanged = { [weak self] styles in
                 self?.handleSelectionChanged(styles)
             }
@@ -145,12 +150,12 @@ struct EditorWebView: NSViewRepresentable {
             bridge.detach()
         }
 
-        /// Clears the handshake and the "already sent" bookkeeping so the page
-        /// that comes back after a reload is re-populated from scratch.
+        /// Queues outbound messages until the reloaded page reports `ready`,
+        /// which re-sends the text and configuration unconditionally. What was
+        /// already sent stays on record, because an edit the old page posted
+        /// just before it died may still arrive and is worth keeping.
         func prepareForReload() {
             bridge.prepareForReload()
-            lastSentText = nil
-            lastSentConfig = nil
         }
 
         /// Called from `updateNSView` whenever SwiftUI re-evaluates the view.
@@ -185,14 +190,16 @@ struct EditorWebView: NSViewRepresentable {
             }
         }
 
-        private func handleTextChanged(_ text: String) {
-            // Avoid the round-trip echo: only update the binding when the
-            // editor's text differs from what we last pushed.
-            if text == lastSentText {
-                return
+        private func handleTextChanged(_ text: String, generation: Int?) {
+            let hostText = textBinding.wrappedValue
+            switch session.receive(text, generation: generation, hostText: hostText) {
+            case .adopt:
+                textBinding.wrappedValue = text
+            case .superseded:
+                pushTextIfNeeded(hostText)
+            case .ignore:
+                break
             }
-            lastSentText = text
-            textBinding.wrappedValue = text
         }
 
         private func handleSelectionChanged(_ styles: Set<MarkdownStyle>) {
@@ -234,11 +241,8 @@ struct EditorWebView: NSViewRepresentable {
         }
 
         private func pushTextIfNeeded(_ text: String, force: Bool = false) {
-            if !force, lastSentText == text {
-                return
-            }
-            lastSentText = text
-            bridge.send(.setText(text))
+            guard let message = session.load(text, force: force) else { return }
+            bridge.send(message)
         }
     }
 }
