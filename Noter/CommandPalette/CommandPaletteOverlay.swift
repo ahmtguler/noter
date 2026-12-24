@@ -13,9 +13,10 @@ struct CommandPaletteOverlay: View {
 
     @State private var mode: Mode = .commands
     @State private var selectedIndex = 0
-    /// Cached snapshot of the trashed notes for the trash mode. Populated on
-    /// `enter(.trash)` and refreshed on each Restore / Delete action so the
-    /// list stays in sync without polling.
+    /// Cached snapshot of the trashed notes, because listing them reads every
+    /// file and both the count and the list are needed several times per render.
+    /// Taken when the palette opens and refreshed whenever the notes change, on
+    /// `enter(.trash)`, and after each Restore / Delete action.
     @State private var trashedSnapshot: [Note] = []
 
     enum Mode: Equatable {
@@ -92,6 +93,8 @@ struct CommandPaletteOverlay: View {
         }
         .frame(width: 380, height: contentHeight)
         .overlayPanelChrome()
+        .onAppear { refreshTrash() }
+        .onChange(of: store.notes) { _, _ in refreshTrash() }
         // Received a tick late on purpose. RootView gets the same notification
         // and ignores it while the palette is up; deleting closes the palette,
         // so doing it straight away could let RootView delete the next note too.
@@ -172,7 +175,7 @@ struct CommandPaletteOverlay: View {
     private var allCommands: [PaletteCommand] {
         let currentURL = editor.currentNote?.url
         let isPinned = currentURL.map(store.isPinned) ?? false
-        let trashCount = store.trashedNotes().count
+        let trashCount = trashedSnapshot.count
         return [
             PaletteCommand(
                 id: "new",
@@ -294,7 +297,7 @@ struct CommandPaletteOverlay: View {
 
     private func enter(_ next: Mode) {
         if next == .trash {
-            trashedSnapshot = store.trashedNotes()
+            refreshTrash()
         }
         selectedIndex = 0
         mode = next
@@ -348,8 +351,7 @@ struct CommandPaletteOverlay: View {
             NSLog("[Noter] restore failed: \(error)")
             return
         }
-        trashedSnapshot = store.trashedNotes()
-        clampSelection()
+        refreshTrash()
         isShowing = false
     }
 
@@ -360,14 +362,13 @@ struct CommandPaletteOverlay: View {
             NSLog("[Noter] purge failed: \(error)")
             return
         }
-        trashedSnapshot = store.trashedNotes()
-        clampSelection()
+        refreshTrash()
     }
 
-    private func clampSelection() {
-        let last = max(0, trashedSnapshot.count - 1)
-        if selectedIndex > last {
-            selectedIndex = last
+    private func refreshTrash() {
+        trashedSnapshot = store.trashedNotes()
+        if mode == .trash {
+            selectedIndex = min(selectedIndex, max(0, trashedSnapshot.count - 1))
         }
     }
 }

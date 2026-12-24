@@ -12,7 +12,11 @@ struct SwitcherOverlay: View {
     @State private var selectedIndex = 0
 
     var body: some View {
-        VStack(spacing: 0) {
+        // Searching reads every note's body, so do it once per render. The
+        // handlers below search again instead, since what they act on may have
+        // changed since the last render.
+        let results = matches
+        return VStack(spacing: 0) {
             SearchField(
                 text: $query,
                 onMoveUp: moveSelection(by: -1),
@@ -28,7 +32,7 @@ struct SwitcherOverlay: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(Array(matches.enumerated()), id: \.element.note.id) { index, item in
+                        ForEach(Array(results.enumerated()), id: \.element.note.id) { index, item in
                             Button {
                                 selectedIndex = index
                                 commitSelection()
@@ -57,8 +61,8 @@ struct SwitcherOverlay: View {
                     .padding(.vertical, 6)
                 }
                 .onChange(of: selectedIndex) { _, new in
-                    if new < matches.count {
-                        proxy.scrollTo(matches[new].note.id, anchor: .center)
+                    if new < results.count {
+                        proxy.scrollTo(results[new].note.id, anchor: .center)
                     }
                 }
             }
@@ -69,8 +73,9 @@ struct SwitcherOverlay: View {
         // ⇧⌘⌫ deletes the highlighted row. PanelKeyMonitor intercepts the
         // chord before SearchField sees it, so it arrives as a notification.
         .onReceive(NotificationCenter.default.publisher(for: .noterDeleteActiveNote)) { _ in
-            guard selectedIndex < matches.count else { return }
-            deleteNote(matches[selectedIndex].note)
+            let results = matches
+            guard selectedIndex < results.count else { return }
+            deleteNote(results[selectedIndex].note)
         }
     }
 
@@ -113,9 +118,7 @@ struct SwitcherOverlay: View {
             NSLog("[Noter] delete failed: \(error)")
             return
         }
-        if selectedIndex >= matches.count {
-            selectedIndex = max(0, matches.count - 1)
-        }
+        selectedIndex = min(selectedIndex, max(0, matches.count - 1))
     }
 
     private func recencyKey(_ note: Note) -> Date {
@@ -131,11 +134,12 @@ struct SwitcherOverlay: View {
     }
 
     private func commitSelection() {
-        guard selectedIndex < matches.count else {
+        let results = matches
+        guard selectedIndex < results.count else {
             isShowing = false
             return
         }
-        let note = matches[selectedIndex].note
+        let note = results[selectedIndex].note
         editor.open(note)
         isShowing = false
     }
