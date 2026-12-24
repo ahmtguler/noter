@@ -36,13 +36,16 @@ final class PanelKeyMonitor {
         self.monitor = nil
     }
 
-    private func handle(_ event: NSEvent) -> NSEvent? {
+    func handle(_ event: NSEvent) -> NSEvent? {
         guard let panel, panel.isKeyWindow else { return event }
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         // ⇧⌘⌫ — delete the active note (the open note, or the switcher's
         // highlighted row). keyCode 51 is delete/backspace; matching the code
         // avoids the awkward DEL character `charactersIgnoringModifiers` yields.
         if modifiers == [.command, .shift], event.keyCode == 51 {
+            // Each delete opens the next note, so a held key would otherwise
+            // work its way through the whole vault.
+            guard !event.isARepeat else { return nil }
             NotificationCenter.default.post(name: .noterDeleteActiveNote, object: nil)
             return nil
         }
