@@ -91,22 +91,7 @@ struct CommandPaletteOverlay: View {
             ))
         }
         .frame(width: 380, height: contentHeight)
-        // Arrow-cursor rect on the outer frame so the I-beam from any inner
-        // text-input doesn't leak past its own bounds. Scoped narrower
-        // (.background on the ScrollView only) didn't work — SwiftUI's
-        // hosting layout absorbed the rect lookup before AppKit got it.
-        .background(ArrowCursorArea())
-        .background(
-            // hudWindow is a more aggressive blur with stronger transparency
-            // than .popover — the palette feels "floaty" rather than solid.
-            VisualEffectBackground(material: .hudWindow, blendingMode: .withinWindow)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(.white.opacity(0.08), lineWidth: 0.5)
-        )
-        .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
+        .overlayPanelChrome()
         // Received a tick late on purpose. RootView gets the same notification
         // and ignores it while the palette is up; deleting closes the palette,
         // so doing it straight away could let RootView delete the next note too.
@@ -117,9 +102,6 @@ struct CommandPaletteOverlay: View {
             guard mode == .commands else { return }
             deleteCurrent()
         }
-        // Arrow cursor is owned by ArrowCursorArea (per-event cursorUpdate,
-        // wins by z-order) plus RootView suppressing the editor's own I-beam
-        // while an overlay is up. No run-loop-deferred NSCursor.set race here.
     }
 
     private var contentHeight: CGFloat {
@@ -410,8 +392,6 @@ private struct CommandRow: View {
     let command: PaletteCommand
     let isSelected: Bool
 
-    @State private var isHovering = false
-
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: command.icon)
@@ -438,28 +418,8 @@ private struct CommandRow: View {
                     .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 4))
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(rowBackground)
-        )
-        .padding(.horizontal, 6)
-        .padding(.vertical, 1)
-        .contentShape(Rectangle())
-        .onHover { isHovering = command.isEnabled && $0 }
+        .overlayRow(isSelected: isSelected, isEnabled: command.isEnabled)
         .opacity(command.isEnabled ? 1.0 : 0.5)
-    }
-
-    private var rowBackground: Color {
-        if isSelected {
-            return Color.accentColor.opacity(0.22)
-        }
-        if isHovering {
-            return Color.primary.opacity(0.08)
-        }
-        return .clear
     }
 
     private var iconStyle: AnyShapeStyle {
