@@ -26,9 +26,9 @@ pre-commit:
           echo "    Run 'npm install' there — CI will enforce the bundle is current."
           exit 0
         fi
-        npm run typecheck
-        npm run build
-      stage_fixed: true
+        # The bundle is staged by hand: stage_fixed only covers files matching
+        # the glob above, so it used to be left out of the commit.
+        npm run typecheck && npm run build && git add ../Sources/MarkdownEditor/Resources/editor.bundle.js
 
 commit-msg:
   commands:
