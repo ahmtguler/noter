@@ -45,11 +45,6 @@ struct RootView: View {
     private var editorFontSizeRaw = SettingsKey.defaultEditorFontSize
     @Environment(\.colorScheme) private var systemColorScheme
 
-    init(app: AppViewModel, editor: EditorState) {
-        self.app = app
-        _editor = ObservedObject(wrappedValue: editor)
-    }
-
     var body: some View {
         ZStack(alignment: .topTrailing) {
             VStack(spacing: 0) {
@@ -122,7 +117,6 @@ struct RootView: View {
             .ignoresSafeArea()
         )
         .preferredColorScheme(themePreference.colorScheme)
-        .background(hiddenShortcuts)
         .ignoresSafeArea()
         .frame(minWidth: 380, minHeight: 360)
         .onAppear { ensureAnOpenNote() }
@@ -281,15 +275,6 @@ struct RootView: View {
         }
         .buttonStyle(.plain)
         .help("Hide (⌘W)")
-    }
-
-    private var hiddenShortcuts: some View {
-        // ⌘N / ⌘P / ⌘, are intercepted by `PanelKeyMonitor` (a local
-        // NSEvent monitor) before they can reach the WKWebView, then
-        // delivered as notifications observed by this view. The hidden
-        // SwiftUI shortcut buttons aren't enough on their own because the
-        // web view's content will swallow the event first.
-        EmptyView()
     }
 
     private func ensureAnOpenNote() {

@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import MarkdownEditor
 import SwiftUI
 
 /// User-facing choice for the editor's appearance. Persisted as the rawValue
@@ -19,15 +18,6 @@ enum EditorAppearancePreference: String, CaseIterable, Identifiable {
         case .system: "Match system"
         case .light: "Light"
         case .dark: "Dark"
-        }
-    }
-
-    /// Maps to the package's `EditorConfiguration.Theme`.
-    var editorTheme: EditorConfiguration.Theme {
-        switch self {
-        case .system: .system
-        case .light: .light
-        case .dark: .dark
         }
     }
 
