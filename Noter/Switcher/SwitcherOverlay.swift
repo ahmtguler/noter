@@ -9,13 +9,16 @@ struct SwitcherOverlay: View {
     @Binding var isShowing: Bool
 
     @State private var query = ""
-    @State private var selectedIndex = 0
+    @State private var selection = RowSelection()
 
     var body: some View {
         // Searching reads every note's body, so do it once per render. The
         // handlers below search again instead, since what they act on may have
         // changed since the last render.
         let results = matches
+        let ids = results.map(\.id)
+        let selectedIndex = selection.index(in: ids)
+        let selectedID = ids.isEmpty ? nil : ids[selectedIndex]
         return VStack(spacing: 0) {
             SearchField(
                 text: $query,
@@ -39,7 +42,7 @@ struct SwitcherOverlay: View {
                         }
                         ForEach(Array(results.enumerated()), id: \.element.id) { index, item in
                             Button {
-                                selectedIndex = index
+                                selection.select(index, in: ids)
                                 commitSelection()
                             } label: {
                                 SwitcherRow(
@@ -67,27 +70,34 @@ struct SwitcherOverlay: View {
                     // palette's list inset.
                     .padding(.vertical, 6)
                 }
-                .onChange(of: selectedIndex) { _, new in
-                    if new < results.count {
-                        proxy.scrollTo(results[new].id, anchor: .center)
+                .onChange(of: selectedID) { _, new in
+                    if let new {
+                        proxy.scrollTo(new, anchor: .center)
                     }
                 }
             }
         }
         .frame(width: 380, height: 360)
         .overlayPanelChrome()
-        .onChange(of: query) { _, _ in selectedIndex = 0 }
+        .onAppear { selection.select(0, in: ids) }
+        .onChange(of: query) { _, _ in selection.select(0, in: matches.map(\.id)) }
         // ⇧⌘⌫ deletes the highlighted row. PanelKeyMonitor intercepts the
         // chord before SearchField sees it, so it arrives as a notification.
         .onReceive(NotificationCenter.default.publisher(for: .noterDeleteActiveNote)) { _ in
-            let results = matches
-            guard selectedIndex < results.count else { return }
-            deleteNote(results[selectedIndex].note)
+            if let note = selectedNote {
+                deleteNote(note)
+            }
         }
     }
 
     private var matches: [NoteSearch.Match] {
         NoteSearch.matches(in: store.notes, query: query, isPinned: store.isPinned)
+    }
+
+    private var selectedNote: Note? {
+        let results = matches
+        guard !results.isEmpty else { return nil }
+        return results[selection.index(in: results.map(\.id))].note
     }
 
     private func deleteNote(_ note: Note) {
@@ -97,25 +107,20 @@ struct SwitcherOverlay: View {
             NSLog("[Noter] delete failed: \(error)")
             return
         }
-        selectedIndex = min(selectedIndex, max(0, matches.count - 1))
+        moveSelection(by: 0)()
     }
 
     private func moveSelection(by delta: Int) -> () -> Void {
         {
-            let lastIndex = matches.count - 1
-            guard lastIndex >= 0 else { return }
-            selectedIndex = max(0, min(lastIndex, selectedIndex + delta))
+            let ids = matches.map(\.id)
+            selection.select(selection.index(in: ids) + delta, in: ids)
         }
     }
 
     private func commitSelection() {
-        let results = matches
-        guard selectedIndex < results.count else {
-            isShowing = false
-            return
+        if let note = selectedNote {
+            editor.open(note)
         }
-        let note = results[selectedIndex].note
-        editor.open(note)
         isShowing = false
     }
 }
