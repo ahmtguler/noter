@@ -140,3 +140,34 @@ describe("numbering", () => {
         expect(after("|1. a\n2. b\n10. c|", "numberedList")).toBe("|a\nb\nc|");
     });
 });
+
+describe("code blocks", () => {
+    it("opens one on an empty line", () => {
+        expect(after("|", "codeBlock")).toBe("```\n|\n```");
+        expect(after("a\n  |\nb", "codeBlock")).toBe("a\n```\n|\n```\nb");
+    });
+
+    // The regression: "hello```" is not a fence.
+    it("puts the fences on their own lines without a selection", () => {
+        expect(after("hello|", "codeBlock")).toBe("hello\n```\n|\n```");
+        expect(after("|hello", "codeBlock")).toBe("```\n|\n```\nhello");
+        expect(after("one|two", "codeBlock")).toBe("one\n```\n|\n```\ntwo");
+    });
+
+    it("puts the fences on their own lines around a selection", () => {
+        expect(after("|code|", "codeBlock")).toBe("```\n|code|\n```");
+        expect(after("run |code| now", "codeBlock")).toBe("run \n```\n|code|\n```\n now");
+    });
+
+    it("keeps the indentation of selected code inside the block", () => {
+        expect(after("  |if x:\n    y|", "codeBlock")).toBe("```\n|  if x:\n    y|\n```");
+    });
+
+    it("adds no blank line for a whole-line selection", () => {
+        expect(after("|code\n|next", "codeBlock")).toBe("```\n|code|\n```\nnext");
+    });
+
+    it("outgrows a fence in the selection", () => {
+        expect(after("|```\ncode\n```|", "codeBlock")).toBe("````\n|```\ncode\n```|\n````");
+    });
+});

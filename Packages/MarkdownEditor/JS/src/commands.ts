@@ -330,26 +330,38 @@ function selectedLines(view: EditorView): Line[] {
 // MARK: - Code block
 
 function applyCodeBlock(view: EditorView) {
-    const state = view.state;
-    const sel = state.selection.main;
-    if (sel.empty) {
-        // Empty selection: insert ```\n\n``` and park caret on the empty line.
-        const insertion = "```\n\n```";
-        view.dispatch({
-            changes: { from: sel.from, to: sel.to, insert: insertion },
-            selection: EditorSelection.single(sel.from + 4),
-            scrollIntoView: true,
-        });
-        return;
-    }
-    // Wrap the selection in a fenced code block.
-    const sliced = state.doc.sliceString(sel.from, sel.to);
-    const insertion = "```\n" + sliced + "\n```";
+    const doc = view.state.doc;
+    const sel = view.state.selection.main;
+    let { from, to } = sel;
+    // A selection ending in a newline already stops at a line boundary.
+    if (!sel.empty && doc.sliceString(to - 1, to) === "\n") to--;
+    const isCaret = from === to;
+
+    const first = doc.lineAt(from);
+    const last = doc.lineAt(to);
+    // Take in whitespace that would otherwise be stranded beside a fence.
+    if (doc.sliceString(first.from, from).trim() === "") from = first.from;
+    if (doc.sliceString(to, last.to).trim() === "") to = last.to;
+    else if (isCaret) to = from;
+
+    const content = isCaret ? "" : doc.sliceString(from, to);
+    const fence = fenceFor(content);
+    // Fences only count on lines of their own, so split off any text around.
+    const opening = `${from > first.from ? "\n" : ""}${fence}\n`;
+    const closing = `\n${fence}${to < last.to ? "\n" : ""}`;
+    const contentStart = from + opening.length;
     view.dispatch({
-        changes: { from: sel.from, to: sel.to, insert: insertion },
-        selection: EditorSelection.single(sel.from + 4, sel.from + 4 + sliced.length),
+        changes: { from, to, insert: opening + content + closing },
+        selection: EditorSelection.single(contentStart, contentStart + content.length),
         scrollIntoView: true,
     });
+}
+
+/// A fence longer than any backtick run in the content, which would otherwise
+/// close the block early.
+function fenceFor(content: string): string {
+    const longest = Math.max(0, ...(content.match(/`+/g) ?? []).map((run) => run.length));
+    return "`".repeat(Math.max(3, longest + 1));
 }
 
 // MARK: - Link
