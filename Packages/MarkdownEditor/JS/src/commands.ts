@@ -5,7 +5,7 @@
 
 import { EditorView } from "@codemirror/view";
 import { EditorSelection, ChangeSpec } from "@codemirror/state";
-import { encodeLinkDestination } from "./linkDestination";
+import { encodeLinkDestination, parseLink } from "./linkDestination";
 
 interface InlineWrap {
     prefix: string;
@@ -395,14 +395,10 @@ function applyLinkPayload(view: EditorView, arg: string | null) {
     if (from < 0 || to > view.state.doc.length || from >= to) return;
     const text = view.state.sliceDoc(from, to);
     // If the range is already a complete link, replace just the URL portion.
-    // The destination group is greedy so an angle-bracketed destination that
-    // itself contains ")" still matches as one link.
-    const linkPattern = /^\[([^\]]*)\]\((.*)\)$/s;
-    const match = text.match(linkPattern);
-    const destination = encodeLinkDestination(url);
-    const insert = match
-        ? `[${match[1]}](${destination})`
-        : `[${text}](${destination})`;
+    const link = parseLink(text);
+    const label = link ? link.label : text;
+    const title = link?.title ? ` ${link.title}` : "";
+    const insert = `[${label}](${encodeLinkDestination(url)}${title})`;
     view.dispatch({
         changes: { from, to, insert },
         // Place caret just after the closing paren so subsequent typing is
@@ -429,10 +425,9 @@ function removeLinkPayload(view: EditorView, arg: string | null) {
     const { from, to } = parsed;
     if (from < 0 || to > view.state.doc.length || from >= to) return;
     const text = view.state.sliceDoc(from, to);
-    const linkPattern = /^\[([^\]]*)\]\(([^)]*)\)$/;
-    const match = text.match(linkPattern);
-    if (!match) return;
-    const inner = match[1];
+    const link = parseLink(text);
+    if (!link) return;
+    const inner = link.label;
     view.dispatch({
         changes: { from, to, insert: inner },
         selection: EditorSelection.single(from + inner.length),
