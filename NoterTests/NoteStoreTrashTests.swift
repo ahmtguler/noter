@@ -55,15 +55,31 @@ struct NoteStoreTrashTests {
             for url in [expired, recent, photo] {
                 try write("x", to: url)
             }
-            let fifteenDaysAgo = Date().addingTimeInterval(-15 * 24 * 60 * 60)
-            try setModified(fifteenDaysAgo, of: expired)
-            try setModified(fifteenDaysAgo, of: photo)
+            let inFifteenDays = Date().addingTimeInterval(15 * 24 * 60 * 60)
+            try setModified(inFifteenDays, of: recent)
 
-            store.purgeExpiredTrash()
+            store.purgeExpiredTrash(now: inFifteenDays)
 
             #expect(!FileManager.default.fileExists(atPath: expired.path))
             #expect(FileManager.default.fileExists(atPath: recent.path))
             #expect(FileManager.default.fileExists(atPath: photo.path))
+        }
+    }
+
+    /// Moving a file keeps its mtime, so a note last edited long ago used to be
+    /// gone for good the next time the popup opened.
+    @Test
+    func aNoteMovedIntoTheTrashByHandGetsItsFourteenDays() throws {
+        try withTempVault { folder, defaults in
+            let store = try NoteStore(folder: folder, defaults: defaults)
+            let note = folder.appendingPathComponent("Old.md")
+            try write("# Old", to: note)
+            try setModified(Date().addingTimeInterval(-40 * 24 * 60 * 60), of: note)
+            try FileManager.default.moveItem(at: note, to: store.trashFolder.appendingPathComponent("Old.md"))
+
+            store.purgeExpiredTrash()
+
+            #expect(store.trashedCount == 1)
         }
     }
 

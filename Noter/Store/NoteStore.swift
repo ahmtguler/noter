@@ -108,6 +108,10 @@ final class NoteStore: ObservableObject {
         let openedAt = notes.reduce(into: [URL: Date]()) { $0[$1.url] = $1.openedAt }
         notes = contents
             .filter { $0.pathExtension.lowercased() == "md" }
+            // Listed URLs escape characters such as ";" that appending a path
+            // component leaves alone, so the same file would compare unequal to
+            // the URL it was saved under and look deleted.
+            .map { folder.appendingPathComponent($0.lastPathComponent) }
             .compactMap { url in
                 guard var note = loadNote(at: url) else { return nil }
                 note.openedAt = openedAt[url]
@@ -147,7 +151,8 @@ final class NoteStore: ObservableObject {
         let previous = known ?? notes.first { $0.url == url }?.body
         let conflict = try setAsideExternalVersion(at: url, known: previous, replacement: body)
         do {
-            try body.write(to: url, atomically: true, encoding: .utf8)
+            // An atomic write to a symlink would replace the link itself.
+            try body.write(to: url.resolvingSymlinksInPath(), atomically: true, encoding: .utf8)
         } catch {
             // The external version is still in place, and saving is retried, so
             // leaving the copy would add another one with every attempt.
@@ -193,7 +198,7 @@ final class NoteStore: ObservableObject {
             toFit: Slugify.maxStemLength - suffix.utf8.count
         )
         let copy = uniqueURL(in: folder, stem: stem + suffix)
-        try fileManager.copyItem(at: url, to: copy)
+        try fileManager.copyItem(at: url.resolvingSymlinksInPath(), to: copy)
         return copy
     }
 
@@ -305,15 +310,17 @@ final class NoteStore: ObservableObject {
         }
     }
 
-    /// Removes notes in `trashFolder` whose mtime is older than `trashTTL`.
+    /// Removes notes in `trashFolder` that were deleted longer than `trashTTL`
+    /// ago. A note moved there in Finder or Obsidian keeps its old mtime, so the
+    /// day it entered the folder counts too.
     /// Anything that isn't a markdown file wasn't put there by Noter and stays.
     /// Called on init and from `reload()` so it runs at every panel show.
-    func purgeExpiredTrash() {
-        let cutoff = Date().addingTimeInterval(-trashTTL)
+    func purgeExpiredTrash(now: Date = Date()) {
+        let cutoff = now.addingTimeInterval(-trashTTL)
         for item in markdownFiles(in: trashFolder) {
-            let mtime = (try? item.resourceValues(forKeys: [.contentModificationDateKey]))?
-                .contentModificationDate
-            guard let mtime, mtime < cutoff else { continue }
+            let dates = try? item.resourceValues(forKeys: [.contentModificationDateKey, .addedToDirectoryDateKey])
+            guard let mtime = dates?.contentModificationDate else { continue }
+            guard max(mtime, dates?.addedToDirectoryDate ?? mtime) < cutoff else { continue }
             try? fileManager.removeItem(at: item)
         }
     }
