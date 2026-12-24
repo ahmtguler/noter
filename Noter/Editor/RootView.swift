@@ -363,7 +363,9 @@ struct RootView: View {
 
     private var closeButton: some View {
         Button {
-            NSApp.keyWindow?.orderOut(nil)
+            // Not orderOut directly: PanelController.hide() also stamps when
+            // the popup was hidden and removes the key monitor.
+            NotificationCenter.default.post(name: .noterHidePanel, object: nil)
         } label: {
             Image(systemName: "xmark")
                 .foregroundStyle(.secondary)
@@ -372,7 +374,6 @@ struct RootView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .keyboardShortcut("w", modifiers: .command)
         .help("Hide (⌘W)")
     }
 

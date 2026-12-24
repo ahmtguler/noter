@@ -1,9 +1,10 @@
 import AppKit
 import Foundation
 
-/// Local key event monitor that intercepts `⌘N` / `⌘P` / `⌘K` / `⌘,` and
-/// `⇧⌘⌫` before the hosted WKWebView consumes them. Posts notifications that
-/// the SwiftUI `RootView` listens for. Active only while the popup window is key.
+/// Local key event monitor that intercepts `⌘N` / `⌘P` / `⌘K` / `⌘W` /
+/// `⌘,` and `⇧⌘⌫` before the hosted WKWebView consumes them. Posts notifications
+/// that `RootView`, `PanelController` and `AppDelegate` listen for. Active only
+/// while the popup window is key.
 @MainActor
 final class PanelKeyMonitor {
     private weak var panel: NSWindow?
@@ -56,6 +57,9 @@ final class PanelKeyMonitor {
         case "k":
             NotificationCenter.default.post(name: .noterShowCommandPalette, object: nil)
             return nil
+        case "w":
+            NotificationCenter.default.post(name: .noterHidePanel, object: nil)
+            return nil
         case ",":
             NotificationCenter.default.post(name: .noterShowPreferences, object: nil)
             return nil
@@ -69,6 +73,7 @@ extension Notification.Name {
     static let noterNewNote = Notification.Name("codes.ahmet.noter.newNote")
     static let noterShowSwitcher = Notification.Name("codes.ahmet.noter.showSwitcher")
     static let noterShowCommandPalette = Notification.Name("codes.ahmet.noter.showCommandPalette")
+    static let noterHidePanel = Notification.Name("codes.ahmet.noter.hidePanel")
     static let noterShowPreferences = Notification.Name("codes.ahmet.noter.showPreferences")
     static let noterDeleteActiveNote = Notification.Name("codes.ahmet.noter.deleteActiveNote")
     static let noterFocusEditor = Notification.Name("codes.ahmet.noter.focusEditor")
