@@ -217,13 +217,14 @@ struct RootView: View {
     }
 
     private var titleBar: some View {
-        ZStack {
-            WindowDragRegion {
+        let title = title
+        return ZStack {
+            WindowDragRegion(tooltip: title.isShortened ? title.full : nil) {
                 PopupPanel.current?.snapToTopRight(for: fontSizePreference)
             }
             HStack(spacing: 6) {
                 Spacer(minLength: 12)
-                Text(currentTitle)
+                Text(title.display)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
@@ -244,23 +245,11 @@ struct RootView: View {
         .frame(height: 36)
     }
 
-    private var currentTitle: String {
-        let raw: String = if let note = editor.currentNote {
-            note.title
-        } else {
-            Slugify.title(from: editor.body)
-        }
-        let display = raw.isEmpty ? "New note" : raw
-        // Hard character cap on the title bar so very long first lines
-        // don't dominate the popup chrome; SwiftUI's middle-truncation
-        // would only kick in based on rendered width and varies with
-        // window size — the user wants a stable 28-chars + ellipsis.
-        let limit = 30
-        if display.count <= limit {
-            return display
-        }
-        let stop = display.index(display.startIndex, offsetBy: 28)
-        return display[..<stop] + "…"
+    private var title: PopupTitle {
+        PopupTitle(
+            body: editor.body,
+            filename: editor.currentNote?.url.deletingPathExtension().lastPathComponent
+        )
     }
 
     private var pinToggle: some View {
@@ -365,16 +354,22 @@ final class CommandsHolder: ObservableObject {
 /// handle mouseDown manually: clickCount 2 snaps to the top-right slot,
 /// anything else delegates to `NSWindow.performDrag(with:)`.
 private struct WindowDragRegion: NSViewRepresentable {
+    /// Lives here because the title text ignores the mouse to let drags through.
+    var tooltip: String?
     var onDoubleClick: () -> Void
 
     func makeNSView(context _: Context) -> NSView {
         let view = DragView()
         view.onDoubleClick = onDoubleClick
+        view.toolTip = tooltip
         return view
     }
 
     func updateNSView(_ nsView: NSView, context _: Context) {
         (nsView as? DragView)?.onDoubleClick = onDoubleClick
+        if nsView.toolTip != tooltip {
+            nsView.toolTip = tooltip
+        }
     }
 
     private final class DragView: NSView {
