@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { after } from "./testView";
+import { after, testView } from "./testView";
 
 describe("links", () => {
     function removeAll(link: string): string {
@@ -32,5 +32,111 @@ describe("links", () => {
         expect(after("see |here| now", "linkApply", arg)).toBe(
             "see [here](<https://e.org/a_(b)>)| now"
         );
+    });
+});
+
+describe("headings", () => {
+    // The regression: the new caret position came out negative and CodeMirror
+    // threw, so the button did nothing.
+    it("turns off with the caret at the line start", () => {
+        expect(after("|# Title", "heading", "1")).toBe("|Title");
+        expect(after("#| Title", "heading", "1")).toBe("|Title");
+    });
+
+    it("keeps the caret in place in the text", () => {
+        expect(after("Ti|tle", "heading", "2")).toBe("## Ti|tle");
+        expect(after("## Ti|tle", "heading", "2")).toBe("Ti|tle");
+        expect(after("## Ti|tle", "heading", "1")).toBe("# Ti|tle");
+    });
+
+    it("applies to every selected line but skips blank ones", () => {
+        expect(after("|one\n\n- two|", "heading", "1")).toBe("# |one\n\n# two|");
+        expect(after("|# one\n\n# two|", "heading", "1")).toBe("|one\n\ntwo|");
+    });
+
+    // Triple-click selects through the line break.
+    it("leaves the line after a whole-line selection alone", () => {
+        expect(after("|one\n|two", "heading", "1")).toBe("# |one\n|two");
+    });
+
+    it("starts one on an empty line", () => {
+        expect(after("|", "heading", "3")).toBe("### |");
+    });
+
+    it("drops the indentation of a list item", () => {
+        expect(after("    - it|em", "heading", "1")).toBe("# it|em");
+    });
+});
+
+describe("lists, quotes and to-dos", () => {
+    it("keeps the indentation when adding a marker", () => {
+        expect(after("  it|em", "bulletList")).toBe("  - it|em");
+        expect(after("\tit|em", "quote")).toBe("\t> it|em");
+    });
+
+    // The regression: this gave "- [ ]   - item".
+    it("converts an indented marker in place", () => {
+        expect(after("  - it|em", "todo")).toBe("  - [ ] it|em");
+        expect(after("  - [x] it|em", "numberedList")).toBe("  1. it|em");
+        expect(after("  > it|em", "bulletList")).toBe("  - it|em");
+    });
+
+    it("removes an indented marker", () => {
+        expect(after("  - [x] it|em", "todo")).toBe("  it|em");
+        expect(after("  > it|em", "quote")).toBe("  it|em");
+    });
+
+    it.each([
+        ["bulletList", "* it|em"],
+        ["bulletList", "+ it|em"],
+        ["numberedList", "7. it|em"],
+        ["numberedList", "12. it|em"],
+    ])("turns %s off for %j", (command, line) => {
+        expect(after(line, command)).toBe("it|em");
+    });
+
+    // A to-do is a bullet syntactically, so this used to leave "[ ] item".
+    it("turns a to-do into a bullet instead of toggling off", () => {
+        expect(after("- [ ] it|em", "bulletList")).toBe("- it|em");
+        expect(after("|- [ ] a\n- b|", "bulletList")).toBe("- |a\n- b|");
+    });
+
+    it("keeps finished to-dos ticked when extending the list", () => {
+        expect(after("|- [x] a\nb|", "todo")).toBe("- [x] |a\n- [ ] b|");
+    });
+
+    it("keeps the caret after the marker on an empty line", () => {
+        expect(after("a\n|", "todo")).toBe("a\n- [ ] |");
+        expect(after("- |", "bulletList")).toBe("|");
+    });
+
+    it("skips blank lines in a list but not in a quote", () => {
+        expect(after("|a\n\nb|", "bulletList")).toBe("- |a\n\n- b|");
+        expect(after("|a\n\nb|", "quote")).toBe("> |a\n> \n> b|");
+        expect(after("|> a\n>\n> b|", "quote")).toBe("|a\n\nb|");
+    });
+
+    it("keeps a backwards selection backwards", () => {
+        const test = testView("|a\nb|");
+        test.view.dispatch({ selection: { anchor: 3, head: 0 } });
+        test.run("bulletList");
+        expect(test.view.state.selection.main).toMatchObject({ anchor: 7, head: 2 });
+    });
+});
+
+describe("numbering", () => {
+    it("counts up over the selected lines", () => {
+        expect(after("|a\nb\nc|", "numberedList")).toBe("1. |a\n2. b\n3. c|");
+        expect(after("|a\n\n- b|", "numberedList")).toBe("1. |a\n\n2. b|");
+    });
+
+    it("numbers nested lists on their own", () => {
+        expect(after("|- a\n  - b\n  - c\n- d\n  - e|", "numberedList")).toBe(
+            "1. |a\n  1. b\n  2. c\n2. d\n  1. e|"
+        );
+    });
+
+    it("turns off a sequence", () => {
+        expect(after("|1. a\n2. b\n10. c|", "numberedList")).toBe("|a\nb\nc|");
     });
 });

@@ -4,7 +4,8 @@
 // wrap or toggle every covered line.
 
 import { EditorView } from "@codemirror/view";
-import { EditorSelection, ChangeSpec } from "@codemirror/state";
+import { ChangeSpec, EditorSelection, Line } from "@codemirror/state";
+import { BlockKind, BlockLine, parseBlockLine } from "./blockMarkers";
 import { encodeLinkDestination, parseLink } from "./linkDestination";
 
 interface InlineWrap {
@@ -24,12 +25,7 @@ const inlineWraps: Record<string, InlineWrap> = {
     code: { prefix: "`", suffix: "`", singleCharMarker: true },
 };
 
-const linePrefixes: Record<string, string> = {
-    bulletList: "- ",
-    numberedList: "1. ",
-    todo: "- [ ] ",
-    quote: "> ",
-};
+const lineKinds: BlockKind[] = ["bulletList", "numberedList", "todo", "quote"];
 
 export type PostFn = (msg: object) => void;
 
@@ -69,9 +65,9 @@ export function applyCommand(
         applyInlineWrap(view, inline);
         return;
     }
-    const prefix = linePrefixes[command];
-    if (prefix !== undefined) {
-        toggleLinePrefix(view, prefix);
+    const kind = lineKinds.find((name) => name === command);
+    if (kind) {
+        toggleBlockKind(view, kind);
     }
 }
 
@@ -217,114 +213,118 @@ function escapeRegExp(s: string): string {
     return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-// MARK: - Line prefix (lists, quotes, todos)
-
-function toggleLinePrefix(view: EditorView, prefix: string) {
-    const state = view.state;
-    const sel = state.selection.main;
-    const startLine = state.doc.lineAt(sel.from);
-    const endLine = state.doc.lineAt(sel.to);
-
-    type LineInfo = { from: number; to: number; text: string; number: number };
-    const lines: LineInfo[] = [];
-    for (let n = startLine.number; n <= endLine.number; n++) {
-        const line = state.doc.line(n);
-        lines.push({ from: line.from, to: line.to, text: line.text, number: n });
-    }
-
-    const linesWithText = lines.filter((l) => l.text.length > 0);
-    const allHavePrefix =
-        linesWithText.length > 0 && linesWithText.every((l) => l.text.startsWith(prefix));
-
-    const changes: ChangeSpec[] = [];
-    let cursorLineNewEnd = sel.head;
-    const cursorLineNumber = state.doc.lineAt(sel.head).number;
-    let runningOffset = 0;
-
-    for (const line of lines) {
-        let newText: string;
-        if (allHavePrefix) {
-            // Removing prefix; empty lines stay empty.
-            newText = line.text.length === 0 ? "" : line.text.slice(prefix.length);
-        } else if (line.text.length === 0) {
-            // Empty line: just add the prefix so the caret can start typing.
-            newText = prefix;
-        } else {
-            const stripped = stripAnyBlockMarker(line.text);
-            newText = stripped.startsWith(prefix) ? stripped : prefix + stripped;
-        }
-
-        if (newText !== line.text) {
-            changes.push({ from: line.from, to: line.to, insert: newText });
-        }
-
-        const lineDelta = newText.length - line.text.length;
-        const lineNewEnd = line.from + runningOffset + newText.length;
-        runningOffset += lineDelta;
-
-        if (line.number === cursorLineNumber) {
-            cursorLineNewEnd = lineNewEnd;
-        }
-    }
-
-    if (changes.length === 0) return;
-
-    if (sel.from === sel.to) {
-        // Empty selection: park the caret at the end of the (rewritten) cursor line.
-        view.dispatch({
-            changes,
-            selection: EditorSelection.single(cursorLineNewEnd),
-            scrollIntoView: true,
-        });
-    } else {
-        // Multi-line range: re-select the rewritten block.
-        const blockStart = lines[0].from;
-        const blockNewLen =
-            lines.reduce((sum, l, idx) => {
-                const newLineText: string = (() => {
-                    if (allHavePrefix) {
-                        return l.text.length === 0 ? "" : l.text.slice(prefix.length);
-                    }
-                    if (l.text.length === 0) return prefix;
-                    const stripped = stripAnyBlockMarker(l.text);
-                    return stripped.startsWith(prefix) ? stripped : prefix + stripped;
-                })();
-                return sum + newLineText.length + (idx < lines.length - 1 ? 1 : 0);
-            }, 0);
-        view.dispatch({
-            changes,
-            selection: EditorSelection.single(blockStart, blockStart + blockNewLen),
-            scrollIntoView: true,
-        });
-    }
-}
-
-function stripAnyBlockMarker(line: string): string {
-    return line
-        .replace(/^#{1,6}\s+/, "")
-        .replace(/^[-*+]\s+\[[xX ]\]\s+/, "")
-        .replace(/^[-*+]\s+/, "")
-        .replace(/^\d+\.\s+/, "")
-        .replace(/^>\s+/, "");
-}
-
-// MARK: - Heading
+// MARK: - Block markers (headings, lists, quotes, to-dos)
 
 function applyHeading(view: EditorView, level: number) {
-    if (level < 1 || level > 6) return;
-    const state = view.state;
-    const sel = state.selection.main;
-    const line = state.doc.lineAt(sel.from);
-    const target = `${"#".repeat(level)} `;
-    const stripped = stripAnyBlockMarker(line.text);
-    const isAlreadyAtLevel = line.text.startsWith(target);
-    const newText = isAlreadyAtLevel ? stripped : target + stripped;
-    const offset = newText.length - line.text.length;
+    if (!(level >= 1 && level <= 6)) return;
+    const marker = `${"#".repeat(level)} `;
+    rewriteMarkers(
+        view,
+        (line) => line.kind === "heading" && line.level === level,
+        // Headings don't nest, and four spaces of leftover list indentation
+        // would turn one into a code block.
+        () => ({ indent: "", marker })
+    );
+}
+
+function toggleBlockKind(view: EditorView, kind: BlockKind) {
+    const nextNumber = makeListNumbering();
+    rewriteMarkers(
+        view,
+        (line) => line.kind === kind,
+        (line) => ({ indent: line.indent, marker: markerFor(kind, line, nextNumber) }),
+        // A blank line ends a quote, so it needs a marker for the selection to
+        // stay one quote. In a list it would only leave an empty item behind.
+        kind === "quote"
+    );
+}
+
+function markerFor(
+    kind: BlockKind,
+    line: BlockLine,
+    nextNumber: (indent: string) => number
+): string {
+    if (kind === "numberedList") return `${nextNumber(line.indent)}. `;
+    // Extending a to-do list over its neighbours must not untick finished items.
+    if (kind === "todo") return line.checked ? "- [x] " : "- [ ] ";
+    return kind === "quote" ? "> " : "- ";
+}
+
+/// Counts up per indent level, restarting a nested list each time its parent
+/// moves on to the next item.
+function makeListNumbering(): (indent: string) => number {
+    const counters = new Map<number, number>();
+    return (indent) => {
+        const depth = indent.length;
+        for (const other of counters.keys()) {
+            if (other > depth) counters.delete(other);
+        }
+        const next = (counters.get(depth) ?? 0) + 1;
+        counters.set(depth, next);
+        return next;
+    };
+}
+
+/// Toggles the block marker of every selected line: removes it when all of them
+/// satisfy `isActive`, otherwise gives each the opening `replacement` returns.
+function rewriteMarkers(
+    view: EditorView,
+    isActive: (line: BlockLine) => boolean,
+    replacement: (line: BlockLine) => { indent: string; marker: string },
+    includeBlankLines = false
+) {
+    const parsed = selectedLines(view).map((line) => ({ line, block: parseBlockLine(line.text) }));
+    const withText = parsed.filter(({ line }) => line.text.trim().length > 0);
+    const isRemoving = withText.length > 0 && withText.every(({ block }) => isActive(block));
+    // With nothing but blank lines selected, mark them so typing can start.
+    const targets = withText.length === 0 || includeBlankLines ? parsed : withText;
+
+    const edits = targets.map(({ line, block }) => {
+        const opening = isRemoving ? { indent: block.indent, marker: "" } : replacement(block);
+        return {
+            from: line.from,
+            to: line.from + block.indent.length + block.marker.length,
+            oldIndent: block.indent.length,
+            newIndent: opening.indent.length,
+            insert: opening.indent + opening.marker,
+        };
+    });
+
+    /// Keeps a caret on the character it was on. One that sat in or before the
+    /// old marker lands after the new one, where typing continues the text.
+    const mapPosition = (pos: number): number => {
+        let offset = 0;
+        for (const edit of edits) {
+            if (pos < edit.from) break;
+            if (pos <= edit.to) {
+                const column = pos - edit.from;
+                const staysInIndent = column < edit.oldIndent && column < edit.newIndent;
+                return edit.from + offset + (staysInIndent ? column : edit.insert.length);
+            }
+            offset += edit.insert.length - (edit.to - edit.from);
+        }
+        return pos + offset;
+    };
+
+    const { anchor, head } = view.state.selection.main;
     view.dispatch({
-        changes: { from: line.from, to: line.to, insert: newText },
-        selection: EditorSelection.single(sel.from + offset, sel.to + offset),
+        changes: edits.map(({ from, to, insert }): ChangeSpec => ({ from, to, insert })),
+        selection: EditorSelection.single(mapPosition(anchor), mapPosition(head)),
         scrollIntoView: true,
     });
+}
+
+/// The lines the main selection covers. Selecting a whole line by triple-click
+/// ends at the start of the next one, which the user doesn't mean to include.
+function selectedLines(view: EditorView): Line[] {
+    const { doc, selection } = view.state;
+    const { from, to } = selection.main;
+    const first = doc.lineAt(from).number;
+    let last = doc.lineAt(to).number;
+    if (last > first && doc.line(last).from === to) last--;
+    const lines: Line[] = [];
+    for (let n = first; n <= last; n++) lines.push(doc.line(n));
+    return lines;
 }
 
 // MARK: - Code block

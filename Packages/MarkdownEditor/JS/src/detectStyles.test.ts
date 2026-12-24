@@ -45,6 +45,14 @@ describe("block styles", () => {
         expect(stylesAt("> quoted", 4)).toEqual(["quote"]);
     });
 
+    // Nested items used to report nothing, so no list button ever lit up.
+    it("detects indented items", () => {
+        expect(stylesAt("  - item", 6)).toEqual(["bulletList"]);
+        expect(stylesAt("\t- [x] done", 9)).toEqual(["todoList"]);
+        expect(stylesAt("    2. item", 9)).toEqual(["numberedList"]);
+        expect(stylesAt("  > quoted", 6)).toEqual(["quote"]);
+    });
+
     it("reports nothing for plain text", () => {
         expect(stylesAt("just some text", 5)).toEqual([]);
     });
