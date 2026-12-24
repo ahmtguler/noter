@@ -57,6 +57,17 @@ struct DocumentSessionTests {
         #expect(session.generation == 2)
     }
 
+    /// Regression: clearing a note and starting a new one kept the first one's
+    /// undo history, because both were empty.
+    @Test
+    func loadsAnotherDocumentWithEqualText() {
+        var session = DocumentSession()
+        #expect(session.load("", documentID: 1) != nil)
+        #expect(session.load("", documentID: 1) == nil)
+        #expect(session.load("", documentID: 2) != nil)
+        #expect(!session.isCurrent(1))
+    }
+
     /// A page that comes back after a content-process crash is empty and counts
     /// from 0, so the same text has to be sent again under a new number.
     @Test

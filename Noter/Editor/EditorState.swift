@@ -18,6 +18,10 @@ final class EditorState: ObservableObject {
     /// Nil once a later save gets through.
     @Published private(set) var saveError: String?
 
+    /// Changes whenever the editor moves to another note or draft, but not when
+    /// saving names a draft or renames a note.
+    private(set) var documentID = UUID()
+
     private let store: NoteStore
     private var cancellables = Set<AnyCancellable>()
     /// What Noter last loaded from or saved to the open note's file; nil for a draft.
@@ -78,11 +82,18 @@ final class EditorState: ObservableObject {
     /// for the rest of the session, then listed again on the next launch as if
     /// the delete never happened.
     ///
+    /// Throws without deleting when the open note has text that can't be saved,
+    /// since the trash would only get the version before it.
+    ///
     /// Returns the note the editor moved to, or nil if it fell back to a draft.
     @discardableResult
     func delete(_ note: Note) throws -> Note? {
         let wasOpen = currentNote?.url == note.url
-        flush()
+        if wasOpen {
+            try persistPendingEdits()
+        } else {
+            flush()
+        }
         // Flushing can rename the open note, which invalidates the URL the
         // caller handed us, so re-resolve the target after persisting.
         let target = wasOpen ? (currentNote?.url ?? note.url) : note.url
@@ -122,6 +133,8 @@ final class EditorState: ObservableObject {
     /// flushing. `open` and `startBlankDraft` flush before calling this;
     /// `delete` must not, because the note being left no longer exists.
     private func adopt(_ note: Note?) {
+        // Before the published properties, so a redraw sees both change at once.
+        documentID = UUID()
         currentNote = note
         body = note?.body ?? ""
         persistedBody = note?.body

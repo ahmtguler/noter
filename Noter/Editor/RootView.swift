@@ -54,6 +54,7 @@ struct RootView: View {
                 }
                 MarkdownEditor(
                     text: $editor.body,
+                    documentID: editor.documentID,
                     configuration: editorConfiguration,
                     onCommandsReady: { commands in
                         commandsHolder.commands = commands
