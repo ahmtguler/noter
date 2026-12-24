@@ -259,6 +259,9 @@ struct RootView: View {
         }
         .buttonStyle(.plain)
         .help(pinned ? "Unpin (hide on focus loss)" : "Pin (keep on top)")
+        .accessibilityLabel("Keep on top")
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityValue(pinned ? "On" : "Off")
     }
 
     private var closeButton: some View {
@@ -275,6 +278,7 @@ struct RootView: View {
         }
         .buttonStyle(.plain)
         .help("Hide (⌘W)")
+        .accessibilityLabel("Hide")
     }
 
     private func ensureAnOpenNote() {

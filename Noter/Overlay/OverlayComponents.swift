@@ -25,6 +25,12 @@ extension View {
             .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
     }
 
+    /// Reports the arrow-key selection, which is otherwise only a color.
+    /// Goes on the row's button, the element VoiceOver lands on.
+    func accessibilitySelected(_ isSelected: Bool) -> some View {
+        accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
     /// Padding, highlight and hit area of a selectable row.
     func overlayRow(isSelected: Bool, isEnabled: Bool = true) -> some View {
         modifier(OverlayRowStyle(isSelected: isSelected, isEnabled: isEnabled))
@@ -96,6 +102,7 @@ struct OverlayRowIconButton: View {
         .buttonStyle(.plain)
         .onHover { isHovering = $0 }
         .background(NativeTooltip(text: tooltip))
+        .accessibilityLabel(tooltip)
     }
 }
 

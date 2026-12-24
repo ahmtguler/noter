@@ -46,6 +46,7 @@ struct CommandPaletteOverlay: View {
                                     )
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilitySelected(index == selectedIndex)
                                 .id(command.id)
                             }
                         case .trash:
@@ -64,6 +65,7 @@ struct CommandPaletteOverlay: View {
                                         )
                                     }
                                     .buttonStyle(.plain)
+                                    .accessibilitySelected(index == selectedIndex)
                                     .id(note.id)
                                 }
                             }
@@ -136,6 +138,7 @@ struct CommandPaletteOverlay: View {
             }
             .buttonStyle(.plain)
             .help("Back (Esc)")
+            .accessibilityLabel("Back")
             VStack(alignment: .leading, spacing: 1) {
                 Text("Recently Deleted")
                     .font(.body.weight(.medium))

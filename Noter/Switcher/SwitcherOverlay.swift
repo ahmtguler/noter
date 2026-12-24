@@ -52,6 +52,7 @@ struct SwitcherOverlay: View {
                                 )
                             }
                             .buttonStyle(.plain)
+                            .accessibilitySelected(index == selectedIndex)
                             // Use the note's URL as the scroll-target id —
                             // stable across reorders. .id(index) was tearing
                             // down rows on each pin toggle and the row state
