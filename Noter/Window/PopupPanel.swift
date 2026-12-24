@@ -5,7 +5,7 @@ import AppKit
 final class PopupPanel: NSWindow {
     init() {
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 540, height: 660),
+            contentRect: NSRect(origin: .zero, size: PopupGeometry.defaultSize(for: .medium)),
             styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false

@@ -126,7 +126,9 @@ struct RootView: View {
         .ignoresSafeArea()
         .frame(minWidth: 380, minHeight: 360)
         .onAppear { ensureAnOpenNote() }
-        .onChange(of: editorFontSizeRaw) { _, _ in resizeWindowIfAtDefault() }
+        .onChange(of: editorFontSizeRaw) { _, _ in
+            PopupPanel.current?.resizeIfAtDefault(for: fontSizePreference)
+        }
         // Opening a note from ⌘P (or dismissing either overlay) should hand
         // keyboard focus back to the editor. The overlay's text field held the
         // window's first responder, so the editor needs to reclaim it.
@@ -216,7 +218,9 @@ struct RootView: View {
 
     private var titleBar: some View {
         ZStack {
-            WindowDragRegion(onDoubleClick: snapToTopRight)
+            WindowDragRegion {
+                PopupPanel.current?.snapToTopRight(for: fontSizePreference)
+            }
             HStack(spacing: 6) {
                 Spacer(minLength: 12)
                 Text(currentTitle)
@@ -238,79 +242,6 @@ struct RootView: View {
             .padding(.horizontal, 10)
         }
         .frame(height: 36)
-    }
-
-    /// Snaps the popup to a fixed top-right slot on the active screen.
-    /// Window size scales with the chosen font size so the layout stays
-    /// proportional. `visibleFrame` already excludes the menu bar.
-    private func snapToTopRight() {
-        guard let window = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible })
-        else { return }
-        let screen = window.screen ?? NSScreen.main
-        guard let visible = screen?.visibleFrame else { return }
-        let size = snapTargetSize
-        let margin: CGFloat = 16
-        let origin = NSPoint(
-            x: visible.maxX - size.width - margin,
-            y: visible.maxY - size.height - margin
-        )
-        let frame = NSRect(origin: origin, size: size)
-        window.setFrame(frame, display: true, animate: true)
-    }
-
-    private var snapTargetSize: NSSize {
-        defaultSize(for: fontSizePreference)
-    }
-
-    private func defaultSize(for pref: EditorFontSizePreference) -> NSSize {
-        switch pref {
-        case .small: NSSize(width: 480, height: 640)
-        case .medium: NSSize(width: 540, height: 700)
-        case .large: NSSize(width: 600, height: 760)
-        }
-    }
-
-    /// If the window is currently sized to one of the predefined defaults,
-    /// auto-resize to the new font preference's default. If the user has
-    /// manually resized to a custom size, leave it alone. The top-right
-    /// corner is held fixed so the resize feels anchored where the user
-    /// last placed it; the result is then clamped to the visible screen.
-    private func resizeWindowIfAtDefault() {
-        // Look up the popup by type — when the user changes font size from
-        // the Preferences window, NSApp.keyWindow is the prefs window, not
-        // the popup, so a generic "first visible" lookup would resize the
-        // wrong window.
-        guard let window = NSApp.windows.first(where: { $0 is PopupPanel }) else { return }
-        let currentSize = window.frame.size
-        let isAtKnownDefault = EditorFontSizePreference.allCases.contains { pref in
-            let target = defaultSize(for: pref)
-            return abs(currentSize.width - target.width) < 0.5 &&
-                abs(currentSize.height - target.height) < 0.5
-        }
-        guard isAtKnownDefault else { return }
-
-        let newSize = snapTargetSize
-        let topRight = NSPoint(x: window.frame.maxX, y: window.frame.maxY)
-        var newFrame = NSRect(
-            origin: NSPoint(x: topRight.x - newSize.width, y: topRight.y - newSize.height),
-            size: newSize
-        )
-
-        if let visible = (window.screen ?? NSScreen.main)?.visibleFrame {
-            if newFrame.maxX > visible.maxX {
-                newFrame.origin.x = visible.maxX - newFrame.width
-            }
-            if newFrame.minX < visible.minX {
-                newFrame.origin.x = visible.minX
-            }
-            if newFrame.maxY > visible.maxY {
-                newFrame.origin.y = visible.maxY - newFrame.height
-            }
-            if newFrame.minY < visible.minY {
-                newFrame.origin.y = visible.minY
-            }
-        }
-        window.setFrame(newFrame, display: true, animate: true)
     }
 
     private var currentTitle: String {
