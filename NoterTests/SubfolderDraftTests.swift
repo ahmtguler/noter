@@ -39,6 +39,45 @@ struct SubfolderDraftTests {
     }
 
     @Test
+    func anUntouchedNameIsNeverStored() {
+        defaults.set("Notes ", forKey: SettingsKey.subfolder)
+        let draft = SubfolderDraft(defaults: defaults)
+        #expect(!draft.commit())
+        #expect(defaults.string(forKey: SettingsKey.subfolder) == "Notes ")
+
+        // Set from the onboarding window while this one was open.
+        defaults.set("Elsewhere", forKey: SettingsKey.subfolder)
+        #expect(!draft.commit())
+        #expect(draft.text == "Elsewhere")
+        #expect(defaults.string(forKey: SettingsKey.subfolder) == "Elsewhere")
+    }
+
+    @Test
+    func aNameThatCannotBeAFolderIsRolledBack() throws {
+        try withTempVault { root, defaults in
+            defaults.set("Inbox", forKey: SettingsKey.subfolder)
+            try write("x", to: root.appendingPathComponent("Ideas.md"))
+            let app = try AppViewModel(defaults: defaults) { defaults in
+                root.appendingPathComponent(defaults.string(forKey: SettingsKey.subfolder) ?? "")
+            }
+            let draft = SubfolderDraft(defaults: defaults)
+
+            draft.text = "Ideas.md"
+            draft.apply(to: app)
+
+            #expect(defaults.string(forKey: SettingsKey.subfolder) == "Inbox")
+            #expect(draft.text == "Inbox")
+            #expect(draft.rejection != nil)
+            #expect(app.store.folder.lastPathComponent == "Inbox")
+
+            draft.text = "Ideas"
+            draft.apply(to: app)
+            #expect(draft.rejection == nil)
+            #expect(app.store.folder.lastPathComponent == "Ideas")
+        }
+    }
+
+    @Test
     func fallsBackToTheDefaultWhenNothingIsStored() {
         defaults.removeObject(forKey: SettingsKey.subfolder)
         let draft = SubfolderDraft(defaults: defaults)

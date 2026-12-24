@@ -54,6 +54,11 @@ struct PreferencesView: View {
                             }
                         }
                 }
+                if let rejection = subfolder.rejection {
+                    Label(rejection, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                }
                 Text("Notes are saved as .md files in this subfolder so Obsidian sees them automatically.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -136,17 +141,14 @@ struct PreferencesView: View {
     }
 
     private func commitSubfolder() {
-        if subfolder.commit() {
-            app.reloadVault()
-        }
+        subfolder.apply(to: app)
     }
 
     private func pickVault() {
         guard VaultPicker.chooseAndSave() else { return }
         // Only now, so a name still being typed creates its folder in the new
         // vault rather than the old one.
-        _ = subfolder.commit()
-        app.reloadVault()
+        subfolder.apply(to: app, vaultChanged: true)
         refreshVaultDisplay()
     }
 

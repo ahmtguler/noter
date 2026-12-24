@@ -36,7 +36,7 @@ final class PreferencesWindowController: NSObject {
             return window
         }
         let hostingController = NSHostingController(rootView: PreferencesView(app: app, subfolder: subfolder))
-        let window = NSWindow(contentViewController: hostingController)
+        let window = PreferencesWindow(contentViewController: hostingController)
         window.title = "Noter Preferences"
         window.styleMask = [.titled, .closable, .fullSizeContentView]
         window.isReleasedWhenClosed = false
@@ -51,6 +51,18 @@ final class PreferencesWindowController: NSObject {
     }
 }
 
+/// ⌘W normally comes from the File menu, which an `LSUIElement` app lacks.
+private final class PreferencesWindow: NSWindow {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "w" {
+            performClose(nil)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
 extension PreferencesWindowController: NSWindowDelegate {
     /// Closing doesn't reliably end editing in the hosted view, so a subfolder
     /// typed without pressing Enter is committed here.
@@ -61,9 +73,7 @@ extension PreferencesWindowController: NSWindowDelegate {
     /// would have been frozen as "non-key but visible" since Preferences took
     /// key from it on open.
     func windowWillClose(_: Notification) {
-        if subfolder.commit() {
-            app.reloadVault()
-        }
+        subfolder.apply(to: app)
         guard let popup = NSApp.windows.first(where: { window in
             window !== self.window && window.isVisible && window.canBecomeKey
         }) else { return }
