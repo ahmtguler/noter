@@ -62,7 +62,7 @@ final class NoteStore: ObservableObject {
         for item in items {
             do {
                 try fileManager.setAttributes([.modificationDate: Date()], ofItemAtPath: item.path)
-                try fileManager.moveItem(at: item, to: uniqueTrashURL(for: item.lastPathComponent))
+                try fileManager.moveItem(at: item, to: uniqueTrashURL(for: item))
             } catch {
                 NSLog("[Noter] could not migrate \(item.lastPathComponent) from the old trash: \(error)")
             }
@@ -116,7 +116,7 @@ final class NoteStore: ObservableObject {
 
     @discardableResult
     func createNote(initialBody: String = "") throws -> Note {
-        let url = uniqueURL(for: Slugify.filename(from: initialBody))
+        let url = uniqueURL(in: folder, stem: Slugify.filename(from: initialBody))
         try initialBody.write(to: url, atomically: true, encoding: .utf8)
         let note = Note(url: url, body: initialBody, modifiedAt: Date(), openedAt: Date())
         notes.insert(note, at: 0)
@@ -128,29 +128,53 @@ final class NoteStore: ObservableObject {
     /// Returns the final URL of the note after any rename.
     @discardableResult
     func save(_ body: String, at url: URL) throws -> URL {
-        let desiredSlug = Slugify.filename(from: body)
-        let currentSlug = url.deletingPathExtension().lastPathComponent
-        let finalURL: URL = if desiredSlug == currentSlug {
-            url
-        } else {
-            uniqueURL(for: desiredSlug, excluding: url)
-        }
+        try body.write(to: url, atomically: true, encoding: .utf8)
+        let finalURL = rename(url, to: stem(for: body, at: url))
 
-        try body.write(to: finalURL, atomically: true, encoding: .utf8)
-        if finalURL != url, fileManager.fileExists(atPath: url.path) {
-            try fileManager.removeItem(at: url)
-        }
-
+        var note = Note(url: finalURL, body: body, modifiedAt: Date(), openedAt: nil)
         if let index = notes.firstIndex(where: { $0.url == url }) {
-            notes[index].url = finalURL
-            notes[index].body = body
-            notes[index].modifiedAt = Date()
-        }
-        if finalURL != url, pinnedPaths.remove(url.path) != nil {
-            pinnedPaths.insert(finalURL.path)
-            persistPins()
+            note.openedAt = notes[index].openedAt
+            notes[index] = note
+        } else {
+            // Dropped by a reload while the file was missing; it exists again.
+            notes.insert(note, at: 0)
         }
         return finalURL
+    }
+
+    /// The file name, without extension, that a note with this body should have.
+    private func stem(for body: String, at url: URL) -> String {
+        let hasText = body.contains { !$0.isWhitespace }
+        if hasText, Slugify.title(from: body).isEmpty {
+            // Only frontmatter: Obsidian keeps such a note's title in its name.
+            return url.deletingPathExtension().lastPathComponent
+        }
+        return Slugify.filename(from: body)
+    }
+
+    /// Moves the note at `url` to `stem`, taking its pin along, and returns
+    /// where it ended up.
+    ///
+    /// The body is already on disk by now, so a failed move only leaves an
+    /// outdated name behind and the next save tries again. Writing the new file
+    /// and then deleting the old one instead would lose the note on a case-only
+    /// rename, where both names are the same file, and leave a second copy
+    /// behind each time the delete failed.
+    private func rename(_ url: URL, to stem: String) -> URL {
+        guard stem != url.deletingPathExtension().lastPathComponent else { return url }
+        let target = uniqueURL(in: folder, stem: stem, excluding: url)
+        guard target.lastPathComponent != url.lastPathComponent else { return url }
+        do {
+            try fileManager.moveItem(at: url, to: target)
+        } catch {
+            NSLog("[Noter] could not rename \(url.lastPathComponent): \(error)")
+            return url
+        }
+        if pinnedPaths.remove(url.path) != nil {
+            pinnedPaths.insert(target.path)
+            persistPins()
+        }
+        return target
     }
 
     func markOpened(_ url: URL) {
@@ -165,7 +189,7 @@ final class NoteStore: ObservableObject {
     func delete(_ url: URL) throws {
         try fileManager.createDirectory(at: trashFolder, withIntermediateDirectories: true)
         if fileManager.fileExists(atPath: url.path) {
-            let dest = uniqueTrashURL(for: url.lastPathComponent)
+            let dest = uniqueTrashURL(for: url)
             try fileManager.moveItem(at: url, to: dest)
             // Stamp the trash file's mtime so the TTL counts from "deleted at".
             try? fileManager.setAttributes(
@@ -202,7 +226,7 @@ final class NoteStore: ObservableObject {
     @discardableResult
     func restoreTrashed(_ url: URL) throws -> Note {
         let stem = url.deletingPathExtension().lastPathComponent
-        let dest = uniqueURL(for: stem)
+        let dest = uniqueURL(in: folder, stem: stem)
         try fileManager.moveItem(at: url, to: dest)
         let body = (try? String(contentsOf: dest, encoding: .utf8)) ?? ""
         let mtime = (try? dest.resourceValues(forKeys: [.contentModificationDateKey]))?
@@ -229,25 +253,6 @@ final class NoteStore: ObservableObject {
                 .contentModificationDate
             guard let mtime, mtime < cutoff else { continue }
             try? fileManager.removeItem(at: item)
-        }
-    }
-
-    private func uniqueTrashURL(for filename: String) -> URL {
-        let base = trashFolder.appendingPathComponent(filename)
-        if !fileManager.fileExists(atPath: base.path) {
-            return base
-        }
-        let stem = (filename as NSString).deletingPathExtension
-        let ext = (filename as NSString).pathExtension
-        var counter = 2
-        while true {
-            let candidate = trashFolder.appendingPathComponent(
-                ext.isEmpty ? "\(stem) \(counter)" : "\(stem) \(counter).\(ext)"
-            )
-            if !fileManager.fileExists(atPath: candidate.path) {
-                return candidate
-            }
-            counter += 1
         }
     }
 
@@ -290,20 +295,35 @@ final class NoteStore: ObservableObject {
         defaults.set(Array(pinnedPaths), forKey: SettingsKey.pinnedNotes)
     }
 
-    private func uniqueURL(for slug: String, excluding existing: URL? = nil) -> URL {
-        let base = folder.appendingPathComponent(slug).appendingPathExtension("md")
-        if !fileManager.fileExists(atPath: base.path) || base == existing {
-            return base
-        }
-        var counter = 2
+    /// A path in `directory` that no other file uses, adding " 2", " 3", … to
+    /// `stem` until one is free. `existing` is the file being renamed: finding
+    /// that one is no collision, even under a name that differs only in case.
+    private func uniqueURL(
+        in directory: URL,
+        stem: String,
+        ext: String = "md",
+        excluding existing: URL? = nil
+    ) -> URL {
+        var counter = 1
         while true {
-            let candidate = folder
-                .appendingPathComponent("\(slug) \(counter)")
-                .appendingPathExtension("md")
-            if !fileManager.fileExists(atPath: candidate.path) || candidate == existing {
+            let suffix = (counter == 1 ? "" : " \(counter)") + ".\(ext)"
+            // Names from outside Noter can be long enough that a counter overflows them.
+            let fitted = Slugify.truncated(stem, toFit: Slugify.maxComponentLength - suffix.utf8.count)
+            let candidate = directory.appendingPathComponent(fitted + suffix)
+            let isTaken = fileManager.fileExists(atPath: candidate.path)
+            let isExisting = existing.map { isSameItem(candidate, $0) } ?? false
+            if !isTaken || isExisting {
                 return candidate
             }
             counter += 1
         }
+    }
+
+    private func uniqueTrashURL(for url: URL) -> URL {
+        uniqueURL(
+            in: trashFolder,
+            stem: url.deletingPathExtension().lastPathComponent,
+            ext: url.pathExtension
+        )
     }
 }
