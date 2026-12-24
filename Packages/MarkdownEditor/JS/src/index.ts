@@ -1,7 +1,7 @@
 // Bootstraps a CodeMirror 6 editor in markdown mode and exposes a
 // minimal `window.bridge` API for the Swift side to call.
 
-import { EditorState, Compartment } from "@codemirror/state";
+import { EditorState } from "@codemirror/state";
 import {
     EditorView,
     keymap,
@@ -17,10 +17,11 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { applyCommand } from "./commands";
 import { detectActiveStyles } from "./detectStyles";
 import { formattingKeymap } from "./formattingKeymap";
+import { EditorSettings, editorStateFactory, settingsEffect } from "./editorState";
 import { todoBracketAutoComplete } from "./inputHandlers";
 import { livePreviewPlugin, taskCheckboxClickHandler } from "./livePreview";
 import { makeLinkInteractions } from "./linkInteractions";
-import { buildTheme, EditorAppearance } from "./theme";
+import { EditorAppearance } from "./theme";
 
 declare global {
     interface Window {
@@ -57,12 +58,7 @@ function postToSwift(message: object) {
     }
 }
 
-const themeCompartment = new Compartment();
-const wrapCompartment = new Compartment();
-const fontCompartment = new Compartment();
-
 let view: EditorView | null = null;
-let lastEmittedText: string | null = null;
 
 function bootstrap() {
     const root = document.getElementById("editor-root");
@@ -71,25 +67,25 @@ function bootstrap() {
         return;
     }
 
-    const initialAppearance = systemAppearance();
-    const initialFontSize = 16;
+    // The settings every note is loaded with. Kept outside the view because
+    // each load starts from a new state that has to be given them again.
+    let settings: EditorSettings = {
+        appearance: systemAppearance(),
+        fontSize: 16,
+        lineWrap: true,
+        spellCheck: true,
+    };
 
     const updateListener = EditorView.updateListener.of((update) => {
         if (update.docChanged) {
-            const text = update.state.doc.toString();
-            if (text !== lastEmittedText) {
-                lastEmittedText = text;
-                postToSwift({ kind: "textChanged", text });
-            }
+            postToSwift({ kind: "textChanged", text: update.state.doc.toString() });
         }
         if (update.selectionSet || update.docChanged || update.focusChanged) {
-            const styles = detectActiveStyles(update.state);
-            postToSwift({ kind: "selectionChanged", styles });
+            postActiveStyles(update.state);
         }
     });
 
-    const state = EditorState.create({
-        doc: "",
+    const createState = editorStateFactory({
         extensions: [
             history(),
             drawSelection(),
@@ -108,31 +104,27 @@ function bootstrap() {
             todoBracketAutoComplete,
             formattingKeymap(postToSwift),
             keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
-            wrapCompartment.of(EditorView.lineWrapping),
-            themeCompartment.of(buildTheme(initialAppearance, initialFontSize)),
-            fontCompartment.of(EditorView.theme({})),
             updateListener,
         ],
     });
 
     view = new EditorView({
-        state,
+        state: createState("", settings),
         parent: root,
     });
 
     window.bridge = {
         setText(text: string) {
             if (!view) return;
-            const current = view.state.doc.toString();
-            if (current === text) return;
-            lastEmittedText = text;
-            view.dispatch({
-                changes: { from: 0, to: view.state.doc.length, insert: text },
-                // Drop the caret at the end of the freshly loaded note so the
-                // user can start typing (or arrow up to navigate) right away;
-                // for an empty note this is the start.
-                selection: { anchor: text.length },
-            });
+            // A new state rather than a change to the current one, so the note
+            // starts with its own undo history. Update listeners don't run for
+            // setState: no textChanged goes out, so opening a note never
+            // rewrites its file, but the toolbar has to be told by hand.
+            view.setState(createState(text, settings));
+            postActiveStyles(view.state);
+            // The scroll element outlives the state, so without this a note
+            // opens at whatever offset the previous one was left at.
+            view.scrollDOM.scrollTop = 0;
             // Loading a note means we just entered the note view — focus the
             // editor so keystrokes land without a click first.
             view.focus();
@@ -144,16 +136,13 @@ function bootstrap() {
         },
         applyConfig(config: EditorConfig) {
             if (!view) return;
-            const appearance = config.theme === "system" ? systemAppearance() : config.theme;
-            view.dispatch({
-                effects: [
-                    themeCompartment.reconfigure(buildTheme(appearance, config.fontSize)),
-                    wrapCompartment.reconfigure(
-                        config.lineWrap ? EditorView.lineWrapping : []
-                    ),
-                ],
-            });
-            view.contentDOM.spellcheck = config.spellCheck;
+            settings = {
+                appearance: config.theme === "system" ? systemAppearance() : config.theme,
+                fontSize: config.fontSize,
+                lineWrap: config.lineWrap,
+                spellCheck: config.spellCheck,
+            };
+            view.dispatch({ effects: settingsEffect(settings) });
         },
         setCursorSuppressed(suppressed: boolean) {
             // Toggle a class the CSS turns into `cursor: default !important`
@@ -165,6 +154,10 @@ function bootstrap() {
     };
 
     postToSwift({ kind: "ready" });
+}
+
+function postActiveStyles(state: EditorState) {
+    postToSwift({ kind: "selectionChanged", styles: detectActiveStyles(state) });
 }
 
 function systemAppearance(): EditorAppearance {
