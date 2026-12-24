@@ -7,8 +7,9 @@ import SwiftUI
 /// pick the editor's appearance theme.
 struct PreferencesView: View {
     @ObservedObject var app: AppViewModel
+    /// Owned by the window controller, which commits it when the window closes.
+    @ObservedObject var subfolder: SubfolderDraft
 
-    @AppStorage(SettingsKey.subfolder) private var subfolder = SettingsKey.defaultSubfolder
     @AppStorage(SettingsKey.idleNewNoteMinutes)
     private var idleNewNoteMinutes = SettingsKey.defaultIdleNewNoteMinutes
     @AppStorage(SettingsKey.showFormattingToolbar)
@@ -17,6 +18,7 @@ struct PreferencesView: View {
     private var editorThemeRaw = SettingsKey.defaultEditorTheme
     @AppStorage(SettingsKey.editorFontSize)
     private var editorFontSizeRaw = SettingsKey.defaultEditorFontSize
+    @FocusState private var isSubfolderFocused: Bool
     @State private var vaultDisplay = ""
     /// Mirrors of `LoginItem` state. macOS owns the real registration, so these
     /// are refreshed on appear rather than stored as `@AppStorage`.
@@ -42,9 +44,15 @@ struct PreferencesView: View {
                     }
                 }
                 LabeledContent("Subfolder") {
-                    TextField("Subfolder", text: $subfolder)
+                    TextField("Subfolder", text: $subfolder.text)
                         .textFieldStyle(.roundedBorder)
-                        .onSubmit { app.reloadVault() }
+                        .focused($isSubfolderFocused)
+                        .onSubmit { commitSubfolder() }
+                        .onChange(of: isSubfolderFocused) { _, isFocused in
+                            if !isFocused {
+                                commitSubfolder()
+                            }
+                        }
                 }
                 Text("Notes are saved as .md files in this subfolder so Obsidian sees them automatically.")
                     .font(.callout)
@@ -127,21 +135,19 @@ struct PreferencesView: View {
         )
     }
 
-    private func pickVault() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.message = "Choose your Obsidian vault folder"
-        panel.prompt = "Select Vault"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            try VaultBookmark.save(url)
-            refreshVaultDisplay()
+    private func commitSubfolder() {
+        if subfolder.commit() {
             app.reloadVault()
-        } catch {
-            NSLog("[Noter] could not save vault bookmark: \(error)")
         }
+    }
+
+    private func pickVault() {
+        guard VaultPicker.chooseAndSave() else { return }
+        // Only now, so a name still being typed creates its folder in the new
+        // vault rather than the old one.
+        _ = subfolder.commit()
+        app.reloadVault()
+        refreshVaultDisplay()
     }
 
     /// Writes through to `LoginItem` and takes back whatever macOS settled on,

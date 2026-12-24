@@ -6,7 +6,7 @@ import SwiftUI
 struct FirstLaunchView: View {
     @ObservedObject var app: AppViewModel
 
-    @AppStorage(SettingsKey.subfolder) private var subfolder = SettingsKey.defaultSubfolder
+    @StateObject private var subfolder = SubfolderDraft()
     @State private var vaultPath = ""
 
     let onDone: () -> Void
@@ -32,7 +32,7 @@ struct FirstLaunchView: View {
                     }
                     HStack {
                         Text("Subfolder")
-                        TextField("Subfolder", text: $subfolder)
+                        TextField("Subfolder", text: $subfolder.text)
                             .textFieldStyle(.roundedBorder)
                     }
                     Text("New notes save as .md in this subfolder; Obsidian sees them automatically.")
@@ -60,7 +60,7 @@ struct FirstLaunchView: View {
 
             HStack {
                 Spacer()
-                Button("Get started") { onDone() }
+                Button("Get started") { finish() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(vaultPath.isEmpty)
             }
@@ -71,20 +71,19 @@ struct FirstLaunchView: View {
     }
 
     private func pickVault() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.message = "Choose your Obsidian vault folder"
-        panel.prompt = "Select Vault"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            try VaultBookmark.save(url)
+        guard VaultPicker.chooseAndSave() else { return }
+        _ = subfolder.commit()
+        app.reloadVault()
+        refreshVaultPath()
+    }
+
+    /// The subfolder may have been edited after the vault was chosen, which is
+    /// when it was last applied.
+    private func finish() {
+        if subfolder.commit() {
             app.reloadVault()
-            refreshVaultPath()
-        } catch {
-            NSLog("[Noter] could not save vault bookmark: \(error)")
         }
+        onDone()
     }
 
     private func refreshVaultPath() {
