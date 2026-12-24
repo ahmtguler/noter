@@ -26,12 +26,24 @@ struct DocumentSession {
     /// The text both sides last agreed on.
     private(set) var text: String?
 
+    /// The host's identity for the document the page holds.
+    private var documentID: AnyHashable?
+
     /// Returns the message that loads `newText`, or nil when it is already
     /// what the editor holds. Pass `force` for a page that starts out empty.
-    mutating func load(_ newText: String, force: Bool = false) -> OutboundMessage? {
-        if !force, text == newText {
+    ///
+    /// Equal text under a different `documentID` is still loaded: skipping it
+    /// left the previous document's undo history in place, so ⌘Z brought its
+    /// text into the new one.
+    mutating func load(
+        _ newText: String,
+        documentID newID: AnyHashable? = nil,
+        force: Bool = false
+    ) -> OutboundMessage? {
+        if !force, text == newText, documentID == newID {
             return nil
         }
+        documentID = newID
         text = newText
         generation += 1
         return .setText(newText, generation: generation)

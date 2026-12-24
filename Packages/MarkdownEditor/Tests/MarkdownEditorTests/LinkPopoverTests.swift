@@ -17,7 +17,7 @@ struct LinkPopoverTests {
             onOpenURL: nil,
             linkState: linkState
         )
-        coordinator.update(text: "[a](https://a.com)", configuration: .default)
+        coordinator.update(text: "[a](https://a.com)", documentID: nil, configuration: .default)
         linkState.presentInspect(LinkInspectPayload(
             url: "https://a.com",
             from: 0,
@@ -25,11 +25,11 @@ struct LinkPopoverTests {
             rect: ViewportRect(x: 0, y: 0, width: 10, height: 10)
         ))
 
-        coordinator.update(text: "[a](https://a.com)", configuration: .default)
+        coordinator.update(text: "[a](https://a.com)", documentID: nil, configuration: .default)
         await Task.yield()
         #expect(linkState.active != nil)
 
-        coordinator.update(text: "another note", configuration: .default)
+        coordinator.update(text: "another note", documentID: nil, configuration: .default)
         await Task.yield()
         #expect(linkState.active == nil)
     }

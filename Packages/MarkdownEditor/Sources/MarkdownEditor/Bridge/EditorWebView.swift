@@ -8,6 +8,7 @@ import WebKit
 /// `text` binding in sync with the editor's document.
 struct EditorWebView: NSViewRepresentable {
     @Binding var text: String
+    var documentID: AnyHashable?
     var configuration: EditorConfiguration
     var onCommandsReady: ((MarkdownCommands) -> Void)?
     var onOpenURL: ((String) -> Void)?
@@ -43,7 +44,7 @@ struct EditorWebView: NSViewRepresentable {
             onCommandsReady: onCommandsReady,
             onOpenURL: onOpenURL
         )
-        context.coordinator.update(text: text, configuration: configuration)
+        context.coordinator.update(text: text, documentID: documentID, configuration: configuration)
     }
 
     func makeCoordinator() -> Coordinator {
@@ -86,6 +87,7 @@ struct EditorWebView: NSViewRepresentable {
         private let linkState: LinkPopoverState
         private var lastSentConfig: EditorConfiguration?
         private var session = DocumentSession()
+        private var documentID: AnyHashable?
         private var didNotifyReady = false
         private var textBinding: Binding<String>
         private var configuration: EditorConfiguration
@@ -159,7 +161,8 @@ struct EditorWebView: NSViewRepresentable {
         }
 
         /// Called from `updateNSView` whenever SwiftUI re-evaluates the view.
-        func update(text: String, configuration: EditorConfiguration) {
+        func update(text: String, documentID: AnyHashable?, configuration: EditorConfiguration) {
+            self.documentID = documentID
             if configuration != self.configuration {
                 self.configuration = configuration
             }
@@ -226,7 +229,7 @@ struct EditorWebView: NSViewRepresentable {
         }
 
         private func pushTextIfNeeded(_ text: String, force: Bool = false) {
-            guard let message = session.load(text, force: force) else { return }
+            guard let message = session.load(text, documentID: documentID, force: force) else { return }
             bridge.send(message)
             // Deferred because this runs inside a SwiftUI view update, where
             // publishing a change isn't allowed.

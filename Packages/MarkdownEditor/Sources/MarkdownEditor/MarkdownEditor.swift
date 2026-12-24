@@ -8,6 +8,10 @@ import SwiftUI
 /// formatting (`commands.bold()` etc.).
 public struct MarkdownEditor: View {
     @Binding public var text: String
+    /// Identifies the document `text` belongs to. Change it when switching
+    /// documents, so that two with equal text don't share an undo history.
+    /// Keep it while a document is merely renamed or saved.
+    public var documentID: AnyHashable?
     public var configuration: EditorConfiguration
     public var onCommandsReady: ((MarkdownCommands) -> Void)?
     /// Called when the user clicks a link inside the editor. The host is
@@ -23,11 +27,13 @@ public struct MarkdownEditor: View {
 
     public init(
         text: Binding<String>,
+        documentID: AnyHashable? = nil,
         configuration: EditorConfiguration = .default,
         onCommandsReady: ((MarkdownCommands) -> Void)? = nil,
         onOpenURL: ((String) -> Void)? = nil
     ) {
         _text = text
+        self.documentID = documentID
         self.configuration = configuration
         self.onCommandsReady = onCommandsReady
         self.onOpenURL = onOpenURL
@@ -36,6 +42,7 @@ public struct MarkdownEditor: View {
     public var body: some View {
         EditorWebView(
             text: $text,
+            documentID: documentID,
             configuration: configuration,
             onCommandsReady: onCommandsReady,
             onOpenURL: onOpenURL,
