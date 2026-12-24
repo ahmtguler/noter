@@ -25,6 +25,9 @@ enum LinkPolicy {
         if !startsWithHostAndPort(trimmed), let scheme = scheme(of: trimmed) {
             return allowedSchemes.contains(scheme) ? trimmed : nil
         }
+        if trimmed.hasPrefix("//") {
+            return "https:" + trimmed
+        }
         if trimmed.wholeMatch(of: /[^@\/:?#]+@[^@\/:?#]+\.[^@\/:?#]+/) != nil {
             return "mailto:" + trimmed
         }

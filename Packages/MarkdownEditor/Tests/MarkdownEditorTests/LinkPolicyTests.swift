@@ -52,6 +52,7 @@ struct LinkPolicyTests {
         ("example.com", "https://example.com"),
         ("www.example.com", "https://www.example.com"),
         (" example.com/a \n", "https://example.com/a"),
+        ("//example.com/a", "https://example.com/a"),
         ("localhost/a", "http://localhost/a"),
         ("example.com/login?next=http://a.com", "https://example.com/login?next=http://a.com"),
     ])
