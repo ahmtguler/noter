@@ -163,9 +163,9 @@ struct RootView: View {
             commandsHolder.commands?.focus()
         }
         .onReceive(NotificationCenter.default.publisher(for: .noterDeleteActiveNote)) { _ in
-            // ⇧⌘⌫ targets the switcher's highlighted row (handled in the
-            // overlay) or the open note when no overlay is up. The ⌘K palette
-            // has its own Delete row, so the chord is inert while it's shown.
+            // ⇧⌘⌫ deletes the open note. The overlays handle the chord
+            // themselves: the switcher for its highlighted row, the palette for
+            // the open note.
             guard !showSwitcher, !showCommandPalette else { return }
             deleteCurrentNote()
         }

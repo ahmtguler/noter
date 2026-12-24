@@ -107,6 +107,16 @@ struct CommandPaletteOverlay: View {
                 .strokeBorder(.white.opacity(0.08), lineWidth: 0.5)
         )
         .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
+        // Received a tick late on purpose. RootView gets the same notification
+        // and ignores it while the palette is up; deleting closes the palette,
+        // so doing it straight away could let RootView delete the next note too.
+        .onReceive(
+            NotificationCenter.default.publisher(for: .noterDeleteActiveNote).receive(on: DispatchQueue.main)
+        ) { _ in
+            // Not in the trash list, where deleting is permanent.
+            guard mode == .commands else { return }
+            deleteCurrent()
+        }
         // Arrow cursor is owned by ArrowCursorArea (per-event cursorUpdate,
         // wins by z-order) plus RootView suppressing the editor's own I-beam
         // while an overlay is up. No run-loop-deferred NSCursor.set race here.
@@ -224,7 +234,7 @@ struct CommandPaletteOverlay: View {
                 title: "Delete note",
                 subtitle: currentURL == nil ? "No note open" : "Move to Recently Deleted",
                 icon: "trash",
-                shortcut: nil,
+                shortcut: "⇧ ⌘ ⌫",
                 isEnabled: currentURL != nil,
                 isDestructive: true
             ) { deleteCurrent() },
