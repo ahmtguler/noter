@@ -2,6 +2,7 @@
 // so commands can run against a real EditorState in plain Node, without a DOM.
 
 import { EditorState, Transaction, TransactionSpec } from "@codemirror/state";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorView } from "@codemirror/view";
 import { applyCommand } from "./commands";
 
@@ -23,7 +24,11 @@ export function testView(marked: string): TestView {
     const head = isRange ? anchor + selected.length : anchor;
 
     const fake = {
-        state: EditorState.create({ doc, selection: { anchor, head } }),
+        state: EditorState.create({
+            doc,
+            selection: { anchor, head },
+            extensions: markdown({ base: markdownLanguage }),
+        }),
         focus() {},
         // An arrow function, because CodeMirror's own commands detach it from
         // the view, and they pass a finished transaction rather than a spec.
