@@ -109,12 +109,19 @@ final class NoteStore: ObservableObject {
         notes = contents
             .filter { $0.pathExtension.lowercased() == "md" }
             .compactMap { url in
-                guard let body = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-                let modifiedAt = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
-                    .contentModificationDate ?? .distantPast
-                return Note(url: url, body: body, modifiedAt: modifiedAt, openedAt: openedAt[url])
+                guard var note = loadNote(at: url) else { return nil }
+                note.openedAt = openedAt[url]
+                return note
             }
             .sorted { $0.modifiedAt > $1.modifiedAt }
+    }
+
+    /// Reads a note from disk; nil if it isn't UTF-8 text.
+    private func loadNote(at url: URL) -> Note? {
+        guard let body = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        let modifiedAt = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
+            .contentModificationDate ?? .distantPast
+        return Note(url: url, body: body, modifiedAt: modifiedAt, openedAt: nil)
     }
 
     @discardableResult
@@ -129,28 +136,85 @@ final class NoteStore: ObservableObject {
     /// Saves `body` for the note currently at `url`. If the slug derived from the new body
     /// differs from the current filename, the file is renamed (with collision suffixes).
     /// Returns the final URL of the note after any rename.
+    ///
+    /// `known` is the content the caller last loaded or saved, and defaults to
+    /// the store's copy. When the file no longer matches it, something else
+    /// wrote to the note in the meantime, and that version is kept as a sibling
+    /// "(conflict)" note. A caller holding unsaved edits must pass its own: a
+    /// reload moves the store's copy on to the external version.
     @discardableResult
-    func save(_ body: String, at url: URL) throws -> URL {
-        try body.write(to: url, atomically: true, encoding: .utf8)
-        let finalURL = rename(url, to: stem(for: body, at: url))
+    func save(_ body: String, at url: URL, replacing known: String? = nil) throws -> URL {
+        let previous = known ?? notes.first { $0.url == url }?.body
+        let conflict = try setAsideExternalVersion(at: url, known: previous, replacement: body)
+        do {
+            try body.write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            // The external version is still in place, and saving is retried, so
+            // leaving the copy would add another one with every attempt.
+            if let conflict {
+                try? fileManager.removeItem(at: conflict)
+            }
+            throw error
+        }
+        let finalURL = rename(url, to: stem(for: body, at: url, previous: previous))
 
         var note = Note(url: finalURL, body: body, modifiedAt: Date(), openedAt: nil)
-        if let index = notes.firstIndex(where: { $0.url == url }) {
+        let index = notes.firstIndex { $0.url == url }
+        if let index {
             note.openedAt = notes[index].openedAt
             notes[index] = note
         } else {
             // Dropped by a reload while the file was missing; it exists again.
             notes.insert(note, at: 0)
         }
+        if let conflict, let copy = loadNote(at: conflict) {
+            notes.insert(copy, at: (index ?? 0) + 1)
+        }
         return finalURL
     }
 
+    /// Copies the file at `url` to a "(conflict)" sibling if it holds something
+    /// that is neither what Noter last knew nor what it is about to write.
+    /// Returns the copy, or nil when nothing would be lost.
+    private func setAsideExternalVersion(at url: URL, known: String?, replacement: String) throws -> URL? {
+        guard fileManager.fileExists(atPath: url.path) else { return nil }
+        // Undecodable content can't be what Noter wrote, so it is kept too. The
+        // copy is made from the file itself, and throws if that is unreadable.
+        if let external = try? String(contentsOf: url, encoding: .utf8) {
+            // The editor turns CRLF into LF, so that alone isn't an edit.
+            let versions = [known, replacement].compactMap(\.self).map(Self.withUnixNewlines)
+            if versions.contains(Self.withUnixNewlines(external)) {
+                return nil
+            }
+        }
+        let suffix = Slugify.conflictSuffix
+        let stem = Slugify.truncated(
+            url.deletingPathExtension().lastPathComponent,
+            toFit: Slugify.maxStemLength - suffix.utf8.count
+        )
+        let copy = uniqueURL(in: folder, stem: stem + suffix)
+        try fileManager.copyItem(at: url, to: copy)
+        return copy
+    }
+
+    private static func withUnixNewlines(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: "\n")
+    }
+
     /// The file name, without extension, that a note with this body should have.
-    private func stem(for body: String, at url: URL) -> String {
+    private func stem(for body: String, at url: URL, previous: String?) -> String {
+        let current = url.deletingPathExtension().lastPathComponent
+        let title = Slugify.title(from: body)
         let hasText = body.contains { !$0.isWhitespace }
-        if hasText, Slugify.title(from: body).isEmpty {
+        if hasText, title.isEmpty {
             // Only frontmatter: Obsidian keeps such a note's title in its name.
-            return url.deletingPathExtension().lastPathComponent
+            return current
+        }
+        // The marker is all that tells a conflict copy from the original, so it
+        // stays while the user is merging and goes once they retitle the note.
+        let isConflictCopy = Slugify.conflictMarker(in: current) != nil
+        if isConflictCopy, let previous, Slugify.title(from: previous) == title {
+            return current
         }
         return Slugify.filename(from: body)
     }
@@ -210,12 +274,7 @@ final class NoteStore: ObservableObject {
     /// callers should refresh after restore/purge to redraw the list.
     func trashedNotes() -> [Note] {
         markdownFiles(in: trashFolder)
-            .compactMap { url in
-                guard let body = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-                let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
-                    .contentModificationDate ?? .distantPast
-                return Note(url: url, body: body, modifiedAt: mtime, openedAt: nil)
-            }
+            .compactMap(loadNote)
             .sorted { $0.modifiedAt > $1.modifiedAt }
     }
 
