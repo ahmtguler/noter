@@ -32,6 +32,11 @@ struct SwitcherOverlay: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 0) {
+                        if store.notes.isEmpty {
+                            OverlayEmptyState(systemName: "note.text", message: "No notes yet")
+                        } else if results.isEmpty {
+                            OverlayEmptyState(systemName: "magnifyingglass", message: "No matches")
+                        }
                         ForEach(Array(results.enumerated()), id: \.element.note.id) { index, item in
                             Button {
                                 selectedIndex = index
