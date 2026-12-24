@@ -37,13 +37,14 @@ struct SwitcherOverlay: View {
                         } else if results.isEmpty {
                             OverlayEmptyState(systemName: "magnifyingglass", message: "No matches")
                         }
-                        ForEach(Array(results.enumerated()), id: \.element.note.id) { index, item in
+                        ForEach(Array(results.enumerated()), id: \.element.id) { index, item in
                             Button {
                                 selectedIndex = index
                                 commitSelection()
                             } label: {
                                 SwitcherRow(
                                     note: item.note,
+                                    snippet: item.snippet,
                                     isSelected: index == selectedIndex,
                                     isCurrent: item.note.url == editor.currentNote?.url,
                                     isPinned: store.isPinned(item.note.url),
@@ -57,7 +58,7 @@ struct SwitcherOverlay: View {
                             // stable across reorders. .id(index) was tearing
                             // down rows on each pin toggle and the row state
                             // change wasn't visible until reopen.
-                            .id(item.note.id)
+                            .id(item.id)
                         }
                     }
                     // Top/bottom inset so the first/last row's selected or
@@ -68,7 +69,7 @@ struct SwitcherOverlay: View {
                 }
                 .onChange(of: selectedIndex) { _, new in
                     if new < results.count {
-                        proxy.scrollTo(results[new].note.id, anchor: .center)
+                        proxy.scrollTo(results[new].id, anchor: .center)
                     }
                 }
             }
@@ -85,36 +86,8 @@ struct SwitcherOverlay: View {
         }
     }
 
-    private var matches: [(note: Note, score: Int)] {
-        let raw: [(Note, Int)]
-        if query.isEmpty {
-            raw = store.notes
-                .sorted { recencyKey($0) > recencyKey($1) }
-                .map { ($0, 0) }
-        } else {
-            let trimmed = query.trimmingCharacters(in: .whitespaces)
-            raw = store.notes
-                .compactMap { note -> (Note, Int)? in
-                    if let titleScore = FuzzyMatcher.score(query: trimmed, in: note.title) {
-                        return (note, titleScore + 1000)
-                    }
-                    if note.body.localizedCaseInsensitiveContains(trimmed) {
-                        return (note, 100)
-                    }
-                    return nil
-                }
-                .sorted { lhs, rhs in
-                    if lhs.1 != rhs.1 {
-                        return lhs.1 > rhs.1
-                    }
-                    return recencyKey(lhs.0) > recencyKey(rhs.0)
-                }
-        }
-        // Pinned notes float to the top, preserving the relative ordering
-        // produced above within each group.
-        let pinned = raw.filter { store.isPinned($0.0.url) }
-        let rest = raw.filter { !store.isPinned($0.0.url) }
-        return pinned + rest
+    private var matches: [NoteSearch.Match] {
+        NoteSearch.matches(in: store.notes, query: query, isPinned: store.isPinned)
     }
 
     private func deleteNote(_ note: Note) {
@@ -125,10 +98,6 @@ struct SwitcherOverlay: View {
             return
         }
         selectedIndex = min(selectedIndex, max(0, matches.count - 1))
-    }
-
-    private func recencyKey(_ note: Note) -> Date {
-        note.openedAt ?? note.modifiedAt
     }
 
     private func moveSelection(by delta: Int) -> () -> Void {
@@ -153,6 +122,8 @@ struct SwitcherOverlay: View {
 
 struct SwitcherRow: View {
     let note: Note
+    /// Where the query was found in the body; nil when the title matched.
+    let snippet: String?
     let isSelected: Bool
     let isCurrent: Bool
     let isPinned: Bool
@@ -175,17 +146,11 @@ struct SwitcherRow: View {
                             .background(.thinMaterial, in: Capsule())
                     }
                 }
-                HStack(spacing: 6) {
-                    Text(RelativeTime.string(from: note.modifiedAt))
-                        .foregroundStyle(.secondary)
-                        .font(.caption)
-                    Text("·")
-                        .foregroundStyle(.secondary)
-                        .font(.caption)
-                    Text("\(note.characterCount.formatted()) characters")
-                        .foregroundStyle(.secondary)
-                        .font(.caption)
-                }
+                // The title alone doesn't explain a body hit, so show it.
+                Text(snippet ?? details)
+                    .foregroundStyle(.secondary)
+                    .font(.caption)
+                    .lineLimit(1)
             }
             Spacer(minLength: 0)
             OverlayRowIconButton(
@@ -201,5 +166,9 @@ struct SwitcherRow: View {
             )
         }
         .overlayRow(isSelected: isSelected)
+    }
+
+    private var details: String {
+        "\(RelativeTime.string(from: note.modifiedAt)) · \(note.characterCount.formatted()) characters"
     }
 }
