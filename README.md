@@ -4,19 +4,34 @@ A native macOS popup notes app inspired by Raycast Notes. Lives in your menu bar
 
 ## Features
 
-- 🪟 **Floating popup window** — pinnable, summoned via a global hotkey you set on first launch. Snaps to screen corners.
+- 🪟 **Floating popup window** — pinnable, summoned via a global hotkey you set on first launch. Double-click the title bar to snap it to the top-right corner.
 - 👻 **Hides on focus loss** — clicking another app dismisses the popup; the pin button overrides this.
 - ✍️ **Live-preview markdown editor** — CodeMirror 6 with syntax markers hidden as you type: headings, bold, italic, inline code, blockquotes, code blocks, and links render inline.
+- ⌨️ **Formatting shortcuts** — see [Keyboard shortcuts](#keyboard-shortcuts).
 - ☑️ **Clickable task checkboxes** — `- [ ]` renders as a real checkbox you can toggle with the mouse.
-- 🔗 **Inline link popover** — hover a link to inspect it, or select text and hit the toolbar Link button to create one.
-- ⌘P **Note switcher** — fuzzy title search plus full-text body search, arrow-key navigation, pinned notes float to the top, per-row pin and delete.
+- 🔗 **Inline link popover** — hover a link to inspect it, or press ⇧⌘K on a word or selection to create one.
+- ⌘P **Note switcher** — fuzzy title search plus full-text body search with an excerpt of the match, arrow-key navigation, pinned notes float to the top, per-row pin and delete.
 - ⌘K **Command palette** — new, browse, duplicate, pin, delete, preferences, and a Recently Deleted view with restore.
 - ⌘N **New note** — auto-named from the first line; renames the file when the first line changes (Obsidian-style), with collision-safe suffixing.
 - 🗑️ **Soft delete** — deleted notes move to a `Recently Deleted` subfolder and are purged after 14 days.
-- 💾 **Debounced autosave** — files are written 500ms after the last keystroke; no save button.
+- 💾 **Debounced autosave** — files are written 500ms after the last keystroke; no save button. A banner says so if a note could not be saved.
+- 🤝 **Keeps conflicting edits** — if a note changed in Obsidian while you were typing, that version is kept beside yours as `Title (conflict).md`.
 - 📁 **Stores files in your Obsidian vault** — a security-scoped bookmark gives sandboxed access; you pick the subfolder.
 - 🎨 **Theme and font size preferences** — system/light/dark, with the panel blur tracking your choice live.
 - 🪶 **Near-zero idle resource use** — `LSUIElement = YES` (no Dock icon), panel hidden via `orderOut` rather than destroyed, no timers, no FS watchers.
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+|---|---|
+| ⌘N / ⌘P / ⌘K | New note / note switcher / command palette |
+| ⌘W / ⌘, | Hide the popup / preferences |
+| ⇧⌘⌫ | Delete the open note, or the switcher's highlighted one |
+| ⌘B / ⌘I / ⌘U / ⇧⌘X | Bold / italic / underline / strikethrough |
+| ⌘E / ⇧⌘K | Inline code / link |
+| ⌥⌘1 / ⌥⌘2 / ⌥⌘3 | Heading 1 / 2 / 3 |
+| ⇧⌘7 / ⇧⌘8 / ⇧⌘T | Numbered list / bullet list / to-do |
+| ⌘↩ | Tick or untick the to-dos on the selected lines |
 
 ## Architecture at a glance
 
@@ -139,16 +154,20 @@ Noter/                              # the app
 ├── AppViewModel.swift              # owns NoteStore + EditorState; reloadVault()
 ├── Window/
 │   ├── PopupPanel.swift            # NSWindow: floating, non-activating, all spaces
+│   ├── PopupGeometry.swift         # default sizes, snapping, keeping on screen
 │   ├── PanelController.swift       # show/hide/toggle, frame persistence, hide-on-blur
-│   ├── PanelKeyMonitor.swift       # intercepts ⌘N/⌘P/⌘K/⌘, before the web view eats them
+│   ├── PanelKeyMonitor.swift       # intercepts ⌘N/⌘P/⌘K/⌘W/⌘, before the web view eats them
 │   ├── MenuBarController.swift     # NSStatusItem (left-click toggle, right-click menu)
 │   └── Shortcuts.swift             # KeyboardShortcuts.Name.toggleNoter
 ├── Editor/
 │   ├── RootView.swift              # title bar + editor + toolbar + overlay hosting
 │   ├── EditorState.swift           # debounced autosave, draft promotion, rename tracking
-│   ├── ToolbarView.swift           # bottom formatting buttons
+│   ├── ToolbarView.swift           # bottom formatting buttons (ToolbarButton.swift)
+│   ├── PopupTitle.swift            # what the title bar says
+│   ├── LinkResolver.swift          # clicked link → URL for NSWorkspace
 │   └── VisualEffectBackground.swift
 ├── Switcher/                       # ⌘P note switcher (fuzzy + full-text search)
+├── Overlay/                        # styling shared by the two overlays
 ├── CommandPalette/                 # ⌘K palette and Recently Deleted view
 ├── Store/
 │   ├── Note.swift                  # value type
@@ -168,10 +187,15 @@ Packages/MarkdownEditor/            # liftable SwiftPM package — the editor
 │   └── Resources/                  # editor.html, editor.css, editor.bundle.js
 └── JS/src/                         # CodeMirror 6 TypeScript sources
     ├── index.ts                    # editor setup and bridge wiring
-    ├── livePreview.ts              # decorations that hide markdown markers
+    ├── editorState.ts              # the fresh state each note loads with
+    ├── decorations.ts              # what the live preview hides and styles
+    ├── livePreview.ts              # connects decorations to the view
+    ├── formattingKeymap.ts         # keyboard shortcuts
+    ├── blockMarkers.ts             # line parser shared by commands and toolbar
+    ├── links.ts                    # what counts as a link
     ├── commands.ts                 # bold/italic/heading/list transforms
     ├── detectStyles.ts             # selection-aware active-style detection
-    ├── inputHandlers.ts            # smart Enter, list continuation
+    ├── inputHandlers.ts            # expands `[]` into a to-do
     ├── linkInteractions.ts         # hover inspect, click to open
     └── theme.ts
 ```

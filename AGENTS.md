@@ -123,6 +123,7 @@ Run **`make outdated`** to see what's newer. Upgrading is then a normal PR: bump
 Two jobs. `js` on `ubuntu-latest` typechecks and rebuilds the bundle; `swift` on `macos-26` does everything else and `needs: js`, so a stale bundle or type error fails in seconds instead of spending macOS runner minutes (billed at **10x** on private repos). `concurrency: cancel-in-progress` kills superseded runs.
 
 - **Don't add path filters to either job.** If branch protection is ever enabled, a required check that gets skipped blocks the PR forever.
+- **App tests run inside the real app** (`TEST_HOST`), under the user's own bundle id. `AppDelegate` stays inert when hosting tests so they can't reach the real vault or login item. Tests touching `NoteStore` use `withTempVault`, because `UserDefaults.standard` there is the user's real preferences.
 - **`editor.bundle.js` drift is a hard failure.** The `js` job rebuilds and diffs against the committed blob. esbuild is deterministic and `npm ci` pins the version, so the rebuild is byte-reproducible — verified identical across macOS arm64 and Linux x64. A Dependabot bump of `esbuild` will therefore fail this check until someone commits a rebuilt bundle; that's intended.
 - **Both linters are pinned** via `.swiftformat-version` and `.swiftlint-version`, downloaded from GitHub releases and installed ahead of `$PATH` (the image's copies live in the Homebrew prefix and would otherwise win). Their default rules change between releases: SwiftFormat 0.62 added `wrapIfStatementBodies`, which failed CI on code that formatted clean under 0.61.1, and `brew install swiftlint` was the same trap one step removed — it always fetched the newest release, so CI silently ran a different linter than local dev. Never rely on the runner image or on unpinned brew. `make fmt` and `make lint` warn when the local install disagrees with the pin; upgrading is a deliberate PR carrying its own reformatting diff.
 - **`swift test --package-path Packages/MarkdownEditor` runs separately.** The `Noter` scheme's testables list only `NoterTests`, so package tests are invisible to `xcodebuild test`. They went un-run so long that the file stopped compiling (a missing `import Foundation`) without anyone noticing.
@@ -161,6 +162,8 @@ RootView (SwiftUI)
 - Toolbar selection-aware behaviour, marker hiding, list bullet glyphs, task checkboxes, syntax → `Packages/MarkdownEditor/JS/src/`. Re-bundle after editing.
 - App lifecycle, vault access, hotkey, panel chrome, preferences UI → Swift sources under `Noter/`.
 - Public API of the package (the surface Noter consumes) → `Packages/MarkdownEditor/Sources/MarkdownEditor/`. Keep it tiny — the package is designed to be liftable into its own repo later.
+- Inside `JS/src/`: `editorState.ts` builds the state each note loads with, `decorations.ts` decides what is hidden or styled, `links.ts` what counts as a link, `blockMarkers.ts` is the one line parser behind both block commands and toolbar highlighting, and `formattingKeymap.ts` holds the shortcuts. All of them run in plain Node; `testView.ts` is a DOM-free fake view for testing commands. Match shifted or ⌥-modified digit shortcuts on `event.code`: WebKit derives `keyCode` from the typed character, so ⇧⌘7 arrives as the slash key on a German layout.
+- Which links may open → `LinkPolicy.swift` in the package. It always hands the host an absolute `http`, `https` or `mailto` URL.
 - In-editor link inspect/edit popover → `Packages/MarkdownEditor/Sources/MarkdownEditor/Link/`. JS (`linkInteractions.ts`) posts `linkInspect` on hover / handles clicks; the Swift `LinkPopoverState` + `LinkPopoverOverlay` render an in-bounds SwiftUI popover (deliberately *not* a free-floating `NSPopover`) and dispatch `linkApply` / `linkRemove` back over the bridge.
 
 ### Bridge protocol
@@ -173,18 +176,20 @@ JS → Swift via `WKScriptMessageHandler`:
 { kind: "selectionChanged", styles: ["bold", "italic", …] }// caret moved / styles shifted
 { kind: "log", level, message }                            // dev console relay
 { kind: "openURL", url }                                   // link clicked — Swift opens it
-{ kind: "linkInspect", url, from, to, rect }               // hover lingered on a link
-{ kind: "linkCreateRequest", from, to, rect }              // toolbar Link with a selection
+{ kind: "linkInspect", url, from, to, rect }               // hover on a [text](url) link, or ⇧⌘K inside one
+{ kind: "linkCreateRequest", from, to, rect }              // toolbar Link / ⇧⌘K on a selection or word
 ```
 
 Swift → JS via `evaluateJavaScript`:
 
 ```js
-window.bridge.setText(text)
+window.bridge.setText(text, generation)
 window.bridge.exec("bold" | "heading" | …, arg?)
 window.bridge.applyConfig(EditorConfig)
 window.bridge.setCursorSuppressed(bool)   // overlay up → editor reports arrow, not I-beam
 ```
+
+**Each `setText` loads a new `EditorState`** (`view.setState`), never a dispatched change. A change joins the undo history, and ⌘Z after switching notes then wrote the previous note's text into the current one. Every JS → Swift message also carries the `generation` of the document it came from, and `DocumentSession` drops edits, selections and link requests from a document that has since been replaced, so a late keystroke can't land in the wrong note.
 
 `EditorBridge` queues outbound messages until JS reports `ready`, then flushes — so the editor receives the initial text and config in the right order.
 
@@ -192,8 +197,10 @@ window.bridge.setCursorSuppressed(bool)   // overlay up → editor reports arrow
 
 Both are plain **SwiftUI overlays inside `RootView`'s `ZStack`** — not separate `NSWindow`s. They're toggled by `@State` flags (`showSwitcher` / `showCommandPalette`) that `RootView` flips when it receives the matching notification from `PanelKeyMonitor`. A near-transparent backdrop (`Color.black.opacity(0.001)`) catches outside taps to dismiss.
 
-- `Noter/Switcher/SwitcherOverlay.swift` — ⌘P note switcher: fuzzy-match titles (`FuzzyMatcher`) + full-text body search, pinned notes float to top, arrow/Enter nav, per-row pin & delete. Keystrokes land in `SearchField` (an `NSViewRepresentable` text field that forwards ↑/↓/Enter/Esc).
+- `Noter/Switcher/SwitcherOverlay.swift` — ⌘P note switcher: fuzzy-match titles (`FuzzyMatcher`) + full-text body search with an excerpt (both in `NoteSearch`, which is tested), pinned notes float to top, arrow/Enter nav, per-row pin & delete. Keystrokes land in `SearchField` (an `NSViewRepresentable` text field that forwards ↑/↓/Enter/Esc).
 - `Noter/CommandPalette/CommandPaletteOverlay.swift` — ⌘K palette: a flat action list (new / browse / duplicate / pin / delete / preferences) plus a "Recently Deleted" sub-mode with Restore / Delete-permanently rows. It has no text field, so `KeyCatcher` (an invisible first-responder `NSView`) captures the arrow/Enter/Esc keys instead.
+
+Styling shared by both (panel chrome including `ArrowCursorArea`, rows, icon buttons, empty states) is in `Noter/Overlay/OverlayComponents.swift`.
 
 **The cursor-over-overlay problem** (recurring — read before touching cursor code): the WKWebView underneath asserts CodeMirror's `cursor: text` (I-beam) on every `mouseMoved` it receives, which fights any arrow cursor the overlay sets. WebKit applies that cursor via **async IPC** from its content process, so host-side `NSCursor.set()` timing tricks (push/pop, a 30Hz heartbeat, a one-tick-deferred `.onContinuousHover` set — all in git history) can't reliably out-race it and flicker. The fix is **convergence: every cursor claimant over an open overlay must agree on arrow**, because the async claimant can't be beaten, only joined. (1) `RootView` calls `MarkdownCommands.setCursorSuppressed(true)` whenever an overlay is up, toggling the `noter-cursor-suppressed` class (`editor.css`) so the web content reports `cursor: default` — WebKit's IPC assertion becomes arrow. (2) `ArrowCursorArea` (an `NSTrackingArea` with `.cursorUpdate`) claims arrow for the panel. (3) The switcher's search field would be the last dissenter: it's focused while the switcher is open, its field editor is first responder, and AppKit routes every `mouseMoved` to the first responder where NSTextView re-asserts the I-beam — so `PanelController.windowWillReturnFieldEditor` hands it `ArrowCursorFieldEditor`, which no-ops `mouseMoved` and pins `cursorUpdate`/cursor rects to arrow. The search field deliberately shows **arrow, not I-beam** — stable I-beam would require WebKit to report I-beam for exactly that rect across the process boundary (fragile geometry sync), and a SwiftUI-side I-beam claim over the field was tried and still flickered against WebKit's async arrow. Don't reintroduce a deferred `NSCursor.set()` race, and don't "fix" the search field's arrow cursor back to an I-beam.
 
@@ -203,10 +210,12 @@ Both are plain **SwiftUI overlays inside `RootView`'s `ZStack`** — not separat
 - `Noter/AppViewModel.swift` — owns the live `NoteStore` and `EditorState`. `reloadVault()` swaps both when the user changes the vault path so all observers re-render.
 - `Noter/Window/PopupPanel.swift` — `NSWindow` (not `NSPanel` — the older `NSPanel` config crashed on macOS 26 because `.canJoinAllSpaces` and `.moveToActiveSpace` are mutually exclusive). All traffic-light buttons are hidden; the SwiftUI title bar is the only chrome.
 - `Noter/Window/PanelController.swift` — show/hide/toggle, frame persistence, hide-on-blur (with a `suppressHideUntil` window to defeat transient activation glitches in `LSUIElement` apps), and `applyAppearance()` keyed off `SettingsKey.editorTheme` so the visual-effect blur tracks the user's theme choice live.
-- `Noter/Window/PanelKeyMonitor.swift` — `NSEvent.addLocalMonitorForEvents` that intercepts ⌘N / ⌘P / ⌘K / ⌘, before the WKWebView consumes them and posts notifications (`.noterNewNote` / `.noterShowSwitcher` / `.noterShowCommandPalette` / `.noterShowPreferences`). Hidden SwiftUI `.keyboardShortcut` buttons aren't enough because the web view eats the event first.
-- `Noter/Store/NoteStore.swift` — `@MainActor` ObservableObject. CRUD against `.md` files. Auto-renames on first-line change with `Slugify.filename` (collisions get ` 2`, ` 3` suffixes). Also owns **soft-delete** (`delete` moves to a `.trash` subfolder; `trashedNotes` / `restoreTrashed` / `permanentlyDeleteTrashed`; `purgeExpiredTrash` drops items older than 14 days) and **pins** (`pinnedPaths` persisted to defaults; `togglePin` / `isPinned`). `duplicate(_:)` copies a note as a new file.
+- `Noter/Window/PanelKeyMonitor.swift` — `NSEvent.addLocalMonitorForEvents` that intercepts ⌘N / ⌘P / ⌘K / ⌘W / ⌘, and ⇧⌘⌫ before the WKWebView consumes them and posts notifications (`.noterNewNote` / `.noterShowSwitcher` / `.noterShowCommandPalette` / `.noterShowPreferences`). Hidden SwiftUI `.keyboardShortcut` buttons aren't enough because the web view eats the event first.
+- `Noter/Store/NoteStore.swift` — `@MainActor` ObservableObject. CRUD against `.md` files. Auto-renames on first-line change with `Slugify.filename` (collisions get ` 2`, ` 3` suffixes). Also owns **soft-delete** (`delete` moves to a `Recently Deleted` subfolder; `trashedNotes` / `restoreTrashed` / `permanentlyDeleteTrashed`; `purgeExpiredTrash` drops items older than 14 days) and **pins** (`pinnedPaths` persisted to defaults; `togglePin` / `isPinned`). `duplicate(_:)` copies a note as a new file.
+  Saves write in place and *then* move the file to rename it; writing a new file and deleting the old one loses the note on a case-only rename. If the file changed outside Noter since it was last loaded or saved, that version is first copied to `Title (conflict).md`. Trash migration and purge only touch `.md` files.
+- `Noter/Editor/EditorState.swift` — besides debounced saves, publishes `saveError` (shown as a banner by `RootView`). `open` and `startBlankDraft` stay put while the current note can't be saved, because the editor holds the only copy.
 - `Noter/Preferences/PreferencesWindowController.swift` — the **only** preferences entry point. SwiftUI's `Settings` scene doesn't surface in `LSUIElement` apps (no main menu), so we host `PreferencesView` in a plain `NSWindow`. The `Settings { EmptyView() }` in `NoterApp.swift` is a vestigial stub kept only to satisfy the `App` protocol.
-- `Noter/Settings/EditorAppearancePreference.swift` — the typed enum (`.system / .light / .dark`) backing `SettingsKey.editorTheme`. Maps to the package's `EditorConfiguration.Theme`, SwiftUI `ColorScheme?`, and `NSAppearance?`. Use this enum, not raw strings.
+- `Noter/Settings/EditorAppearancePreference.swift` — the typed enum (`.system / .light / .dark`) backing `SettingsKey.editorTheme`. Maps to SwiftUI `ColorScheme?` and `NSAppearance?`. Use this enum, not raw strings.
 - `Noter/Onboarding/` — first-launch flow. `AppDelegate` shows `OnboardingWindowController` (hosting `FirstLaunchView`) after the panel is wired, gated on a defaults flag; it walks the user through picking the Obsidian vault folder before the popup is usable.
 
 ## Required entitlement: `com.apple.security.network.client`
@@ -239,4 +248,5 @@ Format: `<type>(<scope>): <subject>` with subject in lowercase, total header ≤
 - `PanelController` listens to `UserDefaults.didChangeNotification` for *every* defaults change, just to reapply the panel's `appearance`. The cost is one read per change; it keeps theme switching responsive while the popup is visible.
 - The overlays no longer chase the cursor with a deferred `.onContinuousHover { … NSCursor.arrow.set() }`. That async dance raced WebKit's IPC-applied I-beam and flickered. The editor now suppresses its own I-beam while an overlay is up (`setCursorSuppressed`), so `ArrowCursorArea` alone suffices. See "Floating overlays" above before adding cursor code back.
 - The ⌘P search field shows an **arrow** cursor, not the I-beam a text input normally gets. Deliberate: its field editor (`ArrowCursorFieldEditor`) is neutered so it can't flicker against WebKit's async arrow assertion. See "Floating overlays" above before restoring the I-beam.
+- `Note.title` appends `(conflict)` from the *file name*. A conflict copy has the same first line as the original, so nothing else tells them apart in a list.
 - `PaletteCommand.id` / row ids are stable string tokens, not `UUID()`. Random ids would make `ForEach` treat every row as new on each re-render, tearing down state and dropping focus.
