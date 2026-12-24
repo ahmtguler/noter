@@ -49,6 +49,9 @@ struct RootView: View {
         ZStack(alignment: .topTrailing) {
             VStack(spacing: 0) {
                 titleBar
+                if let saveError = editor.saveError {
+                    saveErrorBanner(saveError)
+                }
                 MarkdownEditor(
                     text: $editor.body,
                     configuration: editorConfiguration,
@@ -237,6 +240,19 @@ struct RootView: View {
             .padding(.horizontal, 10)
         }
         .frame(height: 36)
+    }
+
+    /// Shown while the text on screen exists nowhere else. Saving is retried on
+    /// every edit, note switch and show, and the banner goes once one works.
+    private func saveErrorBanner(_ message: String) -> some View {
+        Label(message, systemImage: "exclamationmark.triangle.fill")
+            .font(.callout)
+            .lineLimit(2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background(Color.orange.opacity(0.2))
+            .accessibilityElement(children: .combine)
     }
 
     private var title: PopupTitle {
