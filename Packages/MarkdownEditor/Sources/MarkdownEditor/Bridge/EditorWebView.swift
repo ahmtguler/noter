@@ -116,6 +116,10 @@ struct EditorWebView: NSViewRepresentable {
                 let arg = #"{"from":\#(from),"to":\#(to)}"#
                 bridge?.send(.execute(command: .linkRemove, arg: arg))
             }
+            linkState.onReturnFocus = { [weak commands] in
+                // A tick later, once the field that had focus is gone.
+                DispatchQueue.main.async { commands?.focus() }
+            }
             bridge.onReady = { [weak self] in self?.handleReady() }
             bridge.isCurrentGeneration = { [weak self] generation in
                 self?.session.isCurrent(generation) ?? false

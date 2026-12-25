@@ -7,6 +7,7 @@ struct LinkEditView: View {
     let initialURL: String
     let onCommit: (String) -> Void
     let onTrash: () -> Void
+    let onCancel: () -> Void
 
     @State private var url: String
     @FocusState private var fieldFocused: Bool
@@ -14,11 +15,13 @@ struct LinkEditView: View {
     init(
         initialURL: String,
         onCommit: @escaping (String) -> Void,
-        onTrash: @escaping () -> Void
+        onTrash: @escaping () -> Void,
+        onCancel: @escaping () -> Void
     ) {
         self.initialURL = initialURL
         self.onCommit = onCommit
         self.onTrash = onTrash
+        self.onCancel = onCancel
         _url = State(initialValue: initialURL)
     }
 
@@ -50,6 +53,7 @@ struct LinkEditView: View {
                 .frame(maxWidth: .infinity)
                 .focused($fieldFocused)
                 .onSubmit { onCommit(url) }
+                .onExitCommand(perform: onCancel)
             IconButton(systemName: "checkmark", tooltip: "Confirm", action: { onCommit(url) })
                 .disabled(url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             IconButton(
@@ -61,6 +65,11 @@ struct LinkEditView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .onAppear { fieldFocused = true }
+        // A tick later than `onAppear`. Coming from the inspect popover's Edit
+        // button, focus set right away doesn't take, and what the user typed
+        // as the new URL went into the note.
+        .onAppear {
+            DispatchQueue.main.async { fieldFocused = true }
+        }
     }
 }

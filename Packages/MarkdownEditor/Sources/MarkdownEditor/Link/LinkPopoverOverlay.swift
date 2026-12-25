@@ -17,7 +17,7 @@ struct LinkPopoverOverlay: View {
                     // hair of opacity so SwiftUI registers it for hit-testing.
                     Color.black.opacity(0.001)
                         .contentShape(Rectangle())
-                        .onTapGesture { state.close() }
+                        .onTapGesture { state.dismiss() }
 
                     popoverContent(active: active)
                         .background(
@@ -51,7 +51,7 @@ struct LinkPopoverOverlay: View {
                     let pasteboard = NSPasteboard.general
                     pasteboard.clearContents()
                     pasteboard.setString(url, forType: .string)
-                    state.close()
+                    state.dismiss()
                 },
                 onEdit: {
                     state.presentEdit(
@@ -69,14 +69,15 @@ struct LinkPopoverOverlay: View {
                     let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !trimmed.isEmpty else { return }
                     state.onApplyLink?(active.range.lowerBound, active.range.upperBound, trimmed)
-                    state.close()
+                    state.dismiss()
                 },
                 onTrash: {
                     if kind == .editExisting {
                         state.onRemoveLink?(active.range.lowerBound, active.range.upperBound)
                     }
-                    state.close()
-                }
+                    state.dismiss()
+                },
+                onCancel: { state.dismiss() }
             )
         }
     }

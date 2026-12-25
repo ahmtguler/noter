@@ -10,40 +10,39 @@ struct IconButton: View {
     var tint: Color?
     let action: () -> Void
 
-    @State private var isHovering = false
-    @State private var isPressed = false
-
     var body: some View {
-        Image(systemName: systemName)
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(tint.map { AnyShapeStyle($0) }
-                ?? AnyShapeStyle(HierarchicalShapeStyle.primary))
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(tint.map { AnyShapeStyle($0) }
+                    ?? AnyShapeStyle(HierarchicalShapeStyle.primary))
+        }
+        .buttonStyle(IconButtonStyle())
+        .accessibilityLabel(tooltip)
+        .background(NativeTooltipBridge(text: tooltip))
+    }
+}
+
+private struct IconButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(isEnabled ? 1 : 0.35)
             .frame(width: 24, height: 24)
-            .background(background)
+            .background(background(isPressed: configuration.isPressed))
             .clipShape(RoundedRectangle(cornerRadius: 4))
             .contentShape(Rectangle())
             .onHover { isHovering = $0 }
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { _ in isPressed = true }
-                    .onEnded { _ in
-                        if isPressed {
-                            action()
-                        }
-                        isPressed = false
-                    }
-            )
-            .background(NativeTooltipBridge(text: tooltip))
     }
 
-    private var background: Color {
+    private func background(isPressed: Bool) -> Color {
+        guard isEnabled else { return .clear }
         if isPressed {
             return Color.primary.opacity(0.15)
         }
-        if isHovering {
-            return Color.primary.opacity(0.08)
-        }
-        return .clear
+        return isHovering ? Color.primary.opacity(0.08) : .clear
     }
 }
 
