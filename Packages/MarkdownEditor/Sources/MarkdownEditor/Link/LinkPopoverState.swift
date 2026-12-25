@@ -36,6 +36,9 @@ final class LinkPopoverState: ObservableObject {
     /// Coordinator wires it to a `linkRemove` bridge command.
     var onRemoveLink: ((Int, Int) -> Void)?
 
+    /// Hands the keyboard back to the editor. Coordinator wires it.
+    var onReturnFocus: (() -> Void)?
+
     func presentInspect(_ payload: LinkInspectPayload) {
         active = Active(
             mode: .inspect(url: payload.url),
@@ -61,5 +64,15 @@ final class LinkPopoverState: ObservableObject {
         // Called on every edit; don't publish when there is nothing to close.
         guard active != nil else { return }
         active = nil
+    }
+
+    /// Closes the popover because the user is done with it. The URL field held
+    /// the keyboard, and once it's gone the window keeps it: typing went
+    /// nowhere until the next click in the note. `close()` leaves focus alone,
+    /// since the text can also change under an overlay that has it.
+    func dismiss() {
+        guard active != nil else { return }
+        close()
+        onReturnFocus?()
     }
 }

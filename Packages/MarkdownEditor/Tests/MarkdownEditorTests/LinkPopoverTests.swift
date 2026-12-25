@@ -33,4 +33,32 @@ struct LinkPopoverTests {
         await Task.yield()
         #expect(linkState.active == nil)
     }
+
+    @Test
+    func onlyTheUserClosingItReturnsFocusToTheEditor() {
+        let linkState = LinkPopoverState()
+        var focusCount = 0
+        linkState.onReturnFocus = { focusCount += 1 }
+        func present() {
+            linkState.presentEdit(
+                initialURL: "",
+                range: 0 ... 4,
+                rect: ViewportRect(x: 0, y: 0, width: 10, height: 10),
+                kind: .createNew
+            )
+        }
+
+        present()
+        linkState.close()
+        #expect(focusCount == 0)
+
+        present()
+        linkState.dismiss()
+        #expect(linkState.active == nil)
+        #expect(focusCount == 1)
+
+        // A second dismissal has nothing to close, and must not take focus.
+        linkState.dismiss()
+        #expect(focusCount == 1)
+    }
 }
