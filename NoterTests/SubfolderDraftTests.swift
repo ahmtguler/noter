@@ -30,6 +30,15 @@ struct SubfolderDraftTests {
     }
 
     @Test
+    func commitShowsTheFolderThatIsReallyUsed() {
+        let draft = SubfolderDraft(defaults: defaults)
+        draft.text = "../../Notes//Daily/"
+        #expect(draft.commit())
+        #expect(draft.text == "Notes/Daily")
+        #expect(defaults.string(forKey: SettingsKey.subfolder) == "Notes/Daily")
+    }
+
+    @Test
     func blankNameIsIgnoredAndRestored() {
         let draft = SubfolderDraft(defaults: defaults)
         draft.text = "   "
