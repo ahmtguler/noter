@@ -27,9 +27,9 @@ packages:
     #
     # 3.x renamed `defaultShortcut`/`default:` to `initialShortcut`/`initial:`,
     # neither of which this app used — `Self("toggleNoter")`, `onKeyDown(for:)`
-    # and `Recorder(for:)` are the whole surface. Taken for its Swift 6.3
-    # release-build crash fix.
-    exactVersion: "3.0.1"
+    # and `Recorder(for:)` are the whole surface. Don't go below 3.1.0: the
+    # recorder in earlier versions captures nothing on macOS 26 and 27.
+    exactVersion: "3.1.0"
   MarkdownEditor:
     path: Packages/MarkdownEditor
 
