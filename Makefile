@@ -1,4 +1,4 @@
-.PHONY: help fmt fmt-check fmt-version lint lint-version test test-app test-package build run install uninstall clean ci generate hooks js js-install js-typecheck js-test coverage outdated
+.PHONY: help fmt fmt-check fmt-version lint lint-version test test-app test-package build run quit install uninstall clean ci generate hooks js js-install js-typecheck js-test coverage outdated
 
 PROJECT := Noter.xcodeproj
 SCHEME  := Noter
@@ -11,6 +11,7 @@ PACKAGE := Packages/MarkdownEditor
 # Spotlight doesn't list this copy next to the installed one.
 RELEASE_DIR := .build/xcode
 APP         := $(RELEASE_DIR)/Build/Products/Release/Noter.app
+BUNDLE_ID   := codes.ahmet.noter
 SWIFTFORMAT_VERSION := $(shell tr -d '[:space:]' < .swiftformat-version)
 SWIFTLINT_VERSION   := $(shell tr -d '[:space:]' < .swiftlint-version)
 
@@ -27,6 +28,7 @@ help:
 	@echo "  make coverage     - Run app tests and print per-target coverage"
 	@echo "  make build        - Release build"
 	@echo "  make run          - Build and launch without installing"
+	@echo "  make quit         - Quit Noter, letting it save first"
 	@echo "  make install      - Build and install to /Applications (for daily use)"
 	@echo "  make uninstall    - Remove /Applications/Noter.app"
 	@echo "  make js           - Rebuild the CodeMirror bundle"
@@ -120,6 +122,21 @@ build:
 run: build
 	open -n "$(APP)"
 
+# Quits Noter the way its own menu does, so it saves first and can ask about text
+# it couldn't save. Killing it lost whatever was typed in the last moment. Goes
+# through AppKit because an AppleScript `quit` needs the Automation permission.
+# If Noter stays open, stop: its prompt may be waiting, or the answer was Cancel.
+RUNNING_APPS = ObjC.import("AppKit"); \
+	var apps = $$.NSRunningApplication.runningApplicationsWithBundleIdentifier("$(BUNDLE_ID)").js;
+
+quit:
+	@osascript -l JavaScript -e '$(RUNNING_APPS) apps.forEach(app => app.terminate); ""' >/dev/null
+	@for _ in $$(seq 40); do \
+		[ "$$(osascript -l JavaScript -e '$(RUNNING_APPS) apps.length')" = 0 ] && exit 0; \
+		sleep 0.25; \
+	done; \
+	echo "❌ Noter is still running. Answer its prompt or quit it, then try again."; exit 1
+
 # Installs the app you actually use day to day.
 #
 # `make run` launches straight out of the build folder, which is fine for a quick
@@ -131,17 +148,17 @@ run: build
 # The running instance is quit first: replacing a bundle underneath a live
 # process leaves it running stale code with its resources pulled away.
 install: build
-	@if [ ! -d "$(APP)" ]; then echo "❌ build produced no app at $(APP)"; exit 1; fi; \
-	pkill -f "Noter.app/Contents/MacOS/Noter" 2>/dev/null || true; \
-	sleep 1; \
-	rm -rf "/Applications/Noter.app"; \
-	cp -R "$(APP)" "/Applications/Noter.app"; \
-	echo "✅ Installed /Applications/Noter.app"; \
-	echo "   Preferences and the vault bookmark live in the sandbox container,"; \
-	echo "   keyed to the bundle id, so they survive reinstalls."
+	@if [ ! -d "$(APP)" ]; then echo "❌ build produced no app at $(APP)"; exit 1; fi
+	@# On its own line: `make -n` really runs any line that mentions MAKE.
+	@$(MAKE) --no-print-directory quit
+	@rm -rf "/Applications/Noter.app"
+	@cp -R "$(APP)" "/Applications/Noter.app"
+	@echo "✅ Installed /Applications/Noter.app"
+	@echo "   Preferences and the vault bookmark live in the sandbox container,"
+	@echo "   keyed to the bundle id, so they survive reinstalls."
 
 uninstall:
-	@pkill -f "Noter.app/Contents/MacOS/Noter" 2>/dev/null || true
+	@$(MAKE) --no-print-directory quit
 	@rm -rf "/Applications/Noter.app"
 	@echo "Removed /Applications/Noter.app (preferences and notes left alone)."
 
