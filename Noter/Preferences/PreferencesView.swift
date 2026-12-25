@@ -45,6 +45,7 @@ struct PreferencesView: View {
                 }
                 LabeledContent("Subfolder") {
                     TextField("Subfolder", text: $subfolder.text)
+                        .labelsHidden()
                         .textFieldStyle(.roundedBorder)
                         .focused($isSubfolderFocused)
                         .onSubmit { commitSubfolder() }

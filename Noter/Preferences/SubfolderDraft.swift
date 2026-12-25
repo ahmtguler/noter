@@ -49,8 +49,11 @@ final class SubfolderDraft: ObservableObject {
     /// current one again. Returns whether the setting changed.
     func commit() -> Bool {
         let current = Self.stored(in: defaults)
-        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text != loaded, !name.isEmpty, name != current else {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Stored the way `Vault` will read it, so "../x" doesn't stay on show
+        // while the notes are really in "x".
+        let name = Vault.sanitizedSubfolder(trimmed)
+        guard text != loaded, !trimmed.isEmpty, name != current else {
             show(current)
             return false
         }
