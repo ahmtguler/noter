@@ -5,6 +5,12 @@ SCHEME  := Noter
 DEST    := platform=macOS
 JS_DIR  := Packages/MarkdownEditor/JS
 PACKAGE := Packages/MarkdownEditor
+# Release builds go to a fixed place, so `run` and `install` know where the app
+# is. They used to ask a second xcodebuild for the path, which once came back
+# empty right after a good build and failed the install. A dot-directory, so
+# Spotlight doesn't list this copy next to the installed one.
+RELEASE_DIR := .build/xcode
+APP         := $(RELEASE_DIR)/Build/Products/Release/Noter.app
 SWIFTFORMAT_VERSION := $(shell tr -d '[:space:]' < .swiftformat-version)
 SWIFTLINT_VERSION   := $(shell tr -d '[:space:]' < .swiftlint-version)
 
@@ -20,7 +26,7 @@ help:
 	@echo "  make test         - Run app + package tests"
 	@echo "  make coverage     - Run app tests and print per-target coverage"
 	@echo "  make build        - Release build"
-	@echo "  make run          - Build and launch app from DerivedData"
+	@echo "  make run          - Build and launch without installing"
 	@echo "  make install      - Build and install to /Applications (for daily use)"
 	@echo "  make uninstall    - Remove /Applications/Noter.app"
 	@echo "  make js           - Rebuild the CodeMirror bundle"
@@ -108,29 +114,28 @@ coverage:
 	@xcrun xccov view --report --only-targets TestResults.xcresult
 
 build:
-	set -o pipefail && xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Release -destination '$(DEST)' build | xcbeautify
+	set -o pipefail && xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Release -destination '$(DEST)' \
+		-derivedDataPath $(RELEASE_DIR) build | xcbeautify
 
 run: build
-	@APP_PATH=$$(xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Release -showBuildSettings 2>/dev/null | awk -F'= ' '/CODESIGNING_FOLDER_PATH/ {print $$2; exit}'); \
-	open -n "$$APP_PATH"
+	open -n "$(APP)"
 
 # Installs the app you actually use day to day.
 #
-# `make run` launches straight out of DerivedData, which is fine for a quick
-# check but a bad home for the copy you rely on: `make clean`, Xcode's Clean
-# Build Folder, and macOS storage cleanup all delete it, and the path carries a
-# random hash. Copying to /Applications makes it a normal app — Spotlight finds
-# it, Login Items can launch it, and rebuilding doesn't disturb it.
+# `make run` launches straight out of the build folder, which is fine for a quick
+# check but a bad home for the copy you rely on: `make clean` deletes it and the
+# next build replaces it. Copying to /Applications makes it a normal app —
+# Spotlight finds it, Login Items can launch it, and rebuilding doesn't disturb
+# it.
 #
 # The running instance is quit first: replacing a bundle underneath a live
 # process leaves it running stale code with its resources pulled away.
 install: build
-	@APP_PATH=$$(xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Release -showBuildSettings 2>/dev/null | awk -F'= ' '/CODESIGNING_FOLDER_PATH/ {print $$2; exit}'); \
-	if [ ! -d "$$APP_PATH" ]; then echo "❌ build produced no app at $$APP_PATH"; exit 1; fi; \
+	@if [ ! -d "$(APP)" ]; then echo "❌ build produced no app at $(APP)"; exit 1; fi; \
 	pkill -f "Noter.app/Contents/MacOS/Noter" 2>/dev/null || true; \
 	sleep 1; \
 	rm -rf "/Applications/Noter.app"; \
-	cp -R "$$APP_PATH" "/Applications/Noter.app"; \
+	cp -R "$(APP)" "/Applications/Noter.app"; \
 	echo "✅ Installed /Applications/Noter.app"; \
 	echo "   Preferences and the vault bookmark live in the sandbox container,"; \
 	echo "   keyed to the bundle id, so they survive reinstalls."

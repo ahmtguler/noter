@@ -77,7 +77,7 @@ On first launch you'll be asked to pick your Obsidian vault folder, set a subfol
 
 ### Installing it for real use
 
-`make run` launches straight out of DerivedData, which `make clean` and Xcode's Clean Build Folder both delete. For the copy you actually use, run `make install` — it puts the app in `/Applications`, where Spotlight finds it and Login Items can launch it at startup.
+`make run` launches straight out of the build folder, which `make clean` deletes. For the copy you actually use, run `make install` — it puts the app in `/Applications`, where Spotlight finds it and Login Items can launch it at startup.
 
 Your notes are plain files in the vault and are never touched by a build. Preferences, the recorded hotkey, and the security-scoped vault bookmark live in the app's sandbox container keyed to the bundle identifier, so they survive rebuilds and reinstalls — you won't re-run onboarding.
 
@@ -89,7 +89,7 @@ The app is **ad-hoc signed**, which is all macOS needs to run it on the machine 
 
 | Command | What it does |
 |---|---|
-| `make run` | Release build and launch from DerivedData (quick check) |
+| `make run` | Release build and launch without installing (quick check) |
 | `make install` | Release build and install to `/Applications` (for daily use) |
 | `make uninstall` | Remove `/Applications/Noter.app`, leaving notes and settings |
 | `make build` | Release build only |
